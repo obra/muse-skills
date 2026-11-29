@@ -4,7 +4,7 @@
 //
 // Invoked by:
 //   - Developers locally: `bun ts-runtime/build.mjs`
-//   - Bundle build: `scripts/build-linux-amd64-bundle.sh`
+//   - Bundle build: `bundle-setup/scripts/build.sh`
 //
 // Produces:
 //   ts-runtime/dist/space-sdk.tgz   — vendored into each scaffolded space's

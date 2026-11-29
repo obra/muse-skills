@@ -707,7 +707,7 @@ interface AuditReport {
   output_dir: string;
   // HTTP status of the main document navigation (desktop pass). 401/403 means
   // the audit's /spaces/v2/<route-slug>/ route was auth/notary-gated, so the
-  // screenshot is the nginx error page, not the Space — the eval harness reads
+  // screenshot is an auth error response, not the Space. The eval harness reads
   // this to mark image judges TRANSIENT_ERROR instead of a false content FAIL.
   // null when the navigation produced no response object.
   nav_status: number | null;

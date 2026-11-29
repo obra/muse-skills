@@ -67,7 +67,7 @@ function objectPath(root: string, key: string): string {
 // long or reserved-char key (any /-segment over the filesystem's 255-byte name
 // limit) can't break the write and apps never need to truncate keys. The id is
 // recorded in the index; legacy rows (no id) keep resolving to objects/<key>
-// via the daemon's dual-read serve path. docs/spaces-blob-key-roundtrip-fix.md #2.
+// via the daemon's dual-read serve path.
 function objectIdForKey(key: string): string {
   return createHash("sha256").update(key, "utf8").digest("hex");
 }
@@ -108,8 +108,7 @@ function etagForBytes(bytes: Uint8Array): string {
 // merge_slashes) -> axum (percent-decode)` round-trip that mangled keys carried
 // as URL path structure (e.g. keys holding `%`, encoded slashes, or other
 // reserved bytes). The daemon decodes the token once and re-applies the same
-// traversal validation to the recovered key. See
-// docs/spaces-blob-key-roundtrip-fix.md.
+// traversal validation to the recovered key.
 function encodeBlobKeyToken(key: string): string {
   return Buffer.from(key, "utf8").toString("base64url");
 }

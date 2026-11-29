@@ -449,7 +449,7 @@ function normalizeBlobPrefix(prefix: string): string {
 // Carry the logical key through the URL as a single opaque base64url token
 // (RFC 4648 §5, no padding). Like the VM-local runtime, this removes the lossy
 // path round-trip for keys holding `%`, encoded slashes, or other reserved
-// bytes. See docs/spaces-blob-key-roundtrip-fix.md.
+// bytes.
 function base64UrlEncodeUtf8(value: string): string {
   const bytes = new TextEncoder().encode(value);
   let binary = "";
