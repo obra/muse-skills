@@ -98,6 +98,9 @@ export interface ObservedNode {
   enabled: boolean;
   /** True when this node is something a user can operate. */
   interactive: boolean;
+  /** Present (true) only on a contenteditable editor, so a by-name `fill`
+   *  treats it as a field. */
+  editable?: true;
 }
 
 /** A visible element whose own text is cut off. */
@@ -394,6 +397,7 @@ export function observeWalkScript(selector: string, attr: string, maxNodes: numb
       bbox: [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)],
       enabled: !(el.disabled === true || el.getAttribute("aria-disabled") === "true"),
       interactive: isInteractive,
+      ...(el.getAttribute("contenteditable") === "true" ? { editable: true } : {}),
     });
   }
   // Second pass, wider scope: clipping lives on text-bearing spans, paragraphs

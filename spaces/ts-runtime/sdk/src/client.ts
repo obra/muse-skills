@@ -944,6 +944,7 @@ const OUTCOME_UNKNOWN_MESSAGE = "The app could not confirm the result. Reload to
 const SHOWN_REFUSAL_CODES = new Set([
   "view_only",
   "peer_artifact_view_only",
+  "storage_quota_exceeded",
 ]);
 
 /** Before platformVersion 29: a shown refusal keeps the host's sentence; anything else is the detail. */

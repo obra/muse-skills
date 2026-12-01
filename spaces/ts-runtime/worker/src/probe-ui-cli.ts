@@ -70,6 +70,7 @@ import {
   observeNodes,
   settlePage,
   unnamedInteractiveNodes,
+  type ObservedNode,
 } from "./probe-ui-observe";
 import {
   TARGET_VIEW_NAMES,
@@ -632,13 +633,315 @@ async function doObserve(
 async function resolveByName(
   state: SessionState,
   name: string,
-): Promise<{ node: number } | { error: string }> {
+  action?: string,
+): Promise<ResolvedName | { error: string }> {
   const walk = await observeNodes(state.page);
-  const wanted = name.trim().toLowerCase();
-  const exact = walk.nodes.filter((n) => n.name.trim().toLowerCase() === wanted);
-  const hits = exact.length > 0
-    ? exact
-    : walk.nodes.filter((n) => n.name.toLowerCase().includes(wanted));
+  const resolved = await resolveWithFallbacks(state.page, walk.nodes, name, action);
+  if ("node" in resolved) state.snapshotId = newSnapshotId(state);
+  return resolved;
+}
+
+/** How resolveByName found a node: the walk's own name (`name`), the name
+ *  without emoji, symbols and extra spaces (`normalized_name`), the browser's
+ *  accessible name (`accessible_name`), the `<label>` of a hidden input with
+ *  that accessible name (`hidden_input_label`), or the only interactive node among
+ *  several matches (`single_interactive`). Reported on each act so evals can
+ *  tell which path resolved it. */
+export type NameResolution =
+  | "name"
+  | "normalized_name"
+  | "accessible_name"
+  | "hidden_input_label"
+  | "single_interactive";
+
+export interface ResolvedName {
+  node: number;
+  resolved_by: NameResolution;
+}
+
+type WalkedNode = Pick<ObservedNode, "i" | "name" | "tag" | "interactive" | "editable"> & {
+  role?: string | null;
+};
+
+function missingNameError(name: string): string {
+  return `no visible node named ${JSON.stringify(name)}; observe to see what is there`;
+}
+
+function ambiguousNameError(name: string, hits: Array<{ i: number; tag: string }>): string {
+  return `${hits.length} visible nodes match ${JSON.stringify(name)} (${hits
+    .map((h) => `${h.i}:${h.tag}`)
+    .join(", ")}); observe and act by node number instead`;
+}
+
+/** Walked nodes whose name equals `name` (`exact`), else whose name contains
+ *  it. */
+function walkedNameHits(
+  nodes: WalkedNode[],
+  name: string,
+  norm: (text: string) => string,
+): { hits: WalkedNode[]; exact: boolean } {
+  const wanted = norm(name);
+  if (wanted === "") return { hits: [], exact: false };
+  const exact = nodes.filter((n) => norm(n.name) === wanted);
+  if (exact.length > 0) return { hits: exact, exact: true };
+  return { hits: nodes.filter((n) => norm(n.name).includes(wanted)), exact: false };
+}
+
+/** Lowercased, without emoji, symbols or punctuation, spaces collapsed:
+ *  "＋ Add  habit 🌱" and "add habit" compare equal. */
+export function normalizeControlName(text: string): string {
+  return text
+    .normalize("NFKC")
+    .replace(/[\p{Extended_Pictographic}\p{S}\p{P}\u200d\ufe0f]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+/**
+ * Resolve a control name. An exact walked-name match resolves as before
+ * (one interactive node breaks a tie among several). Then, all whole-name
+ * matches before any partial one: the name without emoji, symbols and spacing
+ * differences; a counter button beside text-only echoes of its name; the
+ * browser's accessible name (resolveByAccessibleName). Only then a walked name
+ * that contains the request. A miss names the closest visible controls so the
+ * next batch can use one.
+ */
+export async function resolveWithFallbacks(
+  page: AccessibleNameQuery,
+  nodes: WalkedNode[],
+  name: string,
+  action?: string,
+): Promise<ResolvedName | { error: string }> {
+  // A fill names a field: try the fields first, so a label or heading that
+  // shares the field's name cannot take the fill. Only a whole-name match
+  // counts there: a field that merely contains the name ("Search notes" for
+  // "Notes") must not take a fill meant for another control.
+  if (action === "fill") {
+    const fields = nodes.filter(isFillable);
+    if (fields.length > 0) {
+      const resolved = await resolveAmong(page, fields, name, true);
+      if ("node" in resolved) return resolved;
+    }
+  }
+  return resolveAmong(page, nodes, name);
+}
+
+const FILLABLE_TAGS = new Set(["input", "textarea", "select"]);
+const FILLABLE_ROLES = new Set(["textbox", "searchbox", "combobox", "spinbutton"]);
+
+function isFillable(node: WalkedNode): boolean {
+  return (
+    node.editable === true ||
+    FILLABLE_TAGS.has(node.tag) ||
+    (node.role != null && FILLABLE_ROLES.has(node.role))
+  );
+}
+
+/** Tags that only show text. A partial tie between one interactive control
+ *  and such nodes is the control's own label echoed in a heading. */
+const TEXT_ONLY_TAGS = new Set(["h1", "h2", "h3", "h4", "h5", "h6", "p", "span", "label", "legend", "caption", "strong", "em", "small"]);
+
+/** The cleaned-up name without counters: "💬 Comments (3)" → "comments". */
+function withoutCounts(text: string): string {
+  return normalizeControlName(text).replace(/\d+/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/**
+ * An exact match beats a partial one: the walked name, the cleaned-up name
+ * and the accessible name are each tried whole before a walked name that only
+ * contains the request is accepted. `exactOnly` stops there (the fill pass:
+ * a field whose name merely contains the request must not take the fill
+ * from the control the builder named).
+ */
+async function resolveAmong(
+  page: AccessibleNameQuery,
+  nodes: WalkedNode[],
+  name: string,
+  exactOnly = false,
+): Promise<ResolvedName | { error: string }> {
+  const plain = walkedNameHits(nodes, name, (text) => text.trim().toLowerCase());
+  if (plain.exact) {
+    if (plain.hits.length === 1) return { node: plain.hits[0]!.i, resolved_by: "name" };
+    return singleInteractive(name, plain);
+  }
+  const normalized = walkedNameHits(nodes, name, normalizeControlName);
+  if (normalized.exact) {
+    if (normalized.hits.length === 1) {
+      return { node: normalized.hits[0]!.i, resolved_by: "normalized_name" };
+    }
+    return singleInteractive(name, normalized);
+  }
+  // "Comments" hits the "💬 Comments (3)" button and the "Comments" heading
+  // above the list: one interactive control whose name, without counters, is
+  // the request, beside nodes that only show text.
+  if (plain.hits.length > 1) {
+    const wanted = withoutCounts(name);
+    const interactive = plain.hits.filter((n) => n.interactive);
+    if (
+      interactive.length === 1 &&
+      withoutCounts(interactive[0]!.name) === wanted &&
+      plain.hits.every((n) => n.interactive || TEXT_ONLY_TAGS.has(n.tag))
+    ) {
+      return { node: interactive[0]!.i, resolved_by: "single_interactive" };
+    }
+  }
+  const accessible = await resolveByAccessibleName(page, nodes, name);
+  if ("node" in accessible) {
+    return {
+      node: accessible.node,
+      resolved_by: accessible.via_label === true ? "hidden_input_label" : "accessible_name",
+    };
+  }
+  if (!accessible.error.startsWith("no visible node named")) return accessible;
+  if (exactOnly) return { error: missingNameError(name) };
+  // No exact match anywhere: a walked name that contains the request.
+  if (plain.hits.length === 1) return { node: plain.hits[0]!.i, resolved_by: "name" };
+  if (plain.hits.length > 1) return { error: ambiguousNameError(name, plain.hits) };
+  if (normalized.hits.length === 1) {
+    return { node: normalized.hits[0]!.i, resolved_by: "normalized_name" };
+  }
+  if (normalized.hits.length > 1) return singleInteractive(name, normalized);
+  return { error: withClosestNames(missingNameError(name), nodes, name) };
+}
+
+/** Several walked nodes match. Only nodes whose whole name is the requested
+ *  name can be told apart by interactivity: a partial name ("Groceries") can
+ *  also hit a different control ("Delete Groceries") while the card the
+ *  builder meant is not marked interactive, so partial ties stay ambiguous. */
+function singleInteractive(
+  name: string,
+  match: { hits: WalkedNode[]; exact: boolean },
+): ResolvedName | { error: string } {
+  const interactive = match.hits.filter((n) => n.interactive);
+  if (match.exact && interactive.length === 1) {
+    return { node: interactive[0]!.i, resolved_by: "single_interactive" };
+  }
+  return { error: ambiguousNameError(name, match.hits) };
+}
+
+/** Closest visible controls to a missed name, by shared words then edit
+ *  distance; at most three, interactive ones only. */
+export function closestControlNames(nodes: WalkedNode[], name: string, limit = 3): string[] {
+  const wanted = normalizeControlName(name);
+  const wantedWords = new Set(wanted.split(" ").filter((w) => w !== ""));
+  const seen = new Set<string>();
+  const scored: Array<{ name: string; shared: number; distance: number }> = [];
+  for (const node of nodes) {
+    if (!node.interactive) continue;
+    const label = node.name.trim();
+    const norm = normalizeControlName(label);
+    if (norm === "" || seen.has(norm)) continue;
+    seen.add(norm);
+    const shared = norm.split(" ").filter((w) => wantedWords.has(w)).length;
+    scored.push({ name: label, shared, distance: editDistance(wanted, norm) });
+  }
+  scored.sort((a, b) => b.shared - a.shared || a.distance - b.distance);
+  return scored.slice(0, limit).map((s) => s.name);
+}
+
+function withClosestNames(error: string, nodes: WalkedNode[], name: string): string {
+  const closest = closestControlNames(nodes, name);
+  if (closest.length === 0) return error;
+  return `${error}. Closest visible controls: ${closest.map((n) => JSON.stringify(n)).join(", ")}`;
+}
+
+function editDistance(a: string, b: string): number {
+  if (a === b) return 0;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i += 1) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j += 1) {
+      cur[j] = Math.min(prev[j]! + 1, cur[j - 1]! + 1, prev[j - 1]! + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[b.length]!;
+}
+
+/** Roles the accessible-name fallback queries: the walk's interactive roles
+ *  plus the input roles a labelled field takes. */
+const ACCESSIBLE_NAME_ROLES = [
+  "textbox",
+  "searchbox",
+  "spinbutton",
+  "combobox",
+  "button",
+  "link",
+  "checkbox",
+  "radio",
+  "switch",
+  "tab",
+  "menuitem",
+  "slider",
+  "option",
+] as const;
+
+/** The slice of a Playwright `Page` the fallback reads. */
+export interface AccessibleNameQuery {
+  getByLabel(name: string, options: { exact: boolean }): { all(): Promise<AccessibleNameElement[]> };
+  getByRole(
+    role: (typeof ACCESSIBLE_NAME_ROLES)[number],
+    options: { name: string; exact: boolean },
+  ): { all(): Promise<AccessibleNameElement[]> };
+}
+
+export interface AccessibleNameElement {
+  isVisible(): Promise<boolean>;
+  getAttribute(name: string): Promise<string | null>;
+  /** Runs `fn` on the element in the page (Playwright `Locator.evaluate`). */
+  evaluate<R>(fn: (el: Element, attr: string) => R, attr: string): Promise<R>;
+}
+
+/** The walk's node number on an input's own `<label>`. An opacity-0 or
+ *  visually hidden input the walk skips can still be operated through it. */
+function labelNodeNumber(el: Element, attr: string): string | null {
+  const input = el as HTMLInputElement;
+  const label = input.labels?.[0] ?? el.closest("label");
+  return label?.getAttribute(attr) ?? null;
+}
+
+/**
+ * A name that matched no walked node, tried as the
+ * browser's accessible name — the name the audit's `aria_snapshot` shows. The
+ * walk names a control by aria-label, placeholder, title, then text, so an
+ * input labelled by `<label for>` or `aria-labelledby` is known to the walk by
+ * its placeholder while the snapshot shows its label. Looks the name up with
+ * `getByLabel` and `getByRole(..., { name, exact: true })`, keeps visible
+ * elements the latest walk numbered, and answers like resolveByName: one node,
+ * or the same ambiguous / missing errors.
+ */
+export async function resolveByAccessibleName(
+  page: AccessibleNameQuery,
+  walked: Array<{ i: number; tag: string }>,
+  name: string,
+): Promise<{ node: number; via_label?: true } | { error: string }> {
+  const queries = [
+    page.getByLabel(name, { exact: true }),
+    ...ACCESSIBLE_NAME_ROLES.map((role) => page.getByRole(role, { name, exact: true })),
+  ];
+  const found = new Set<number>();
+  const viaLabel = new Set<number>();
+  const isWalked = (attr: string | null): number | null => {
+    const i = attr === null ? Number.NaN : Number(attr);
+    return walked.some((node) => node.i === i) ? i : null;
+  };
+  for (const query of queries) {
+    for (const element of await query.all().catch(() => [])) {
+      if (!(await element.isVisible().catch(() => false))) continue;
+      const own = isWalked(await element.getAttribute(OBSERVE_ATTR).catch(() => null));
+      if (own !== null) {
+        found.add(own);
+        continue;
+      }
+      const label = isWalked(await element.evaluate(labelNodeNumber, OBSERVE_ATTR).catch(() => null));
+      if (label !== null) {
+        found.add(label);
+        viaLabel.add(label);
+      }
+    }
+  }
+  const hits = walked.filter((node) => found.has(node.i));
   if (hits.length === 0) {
     return { error: `no visible node named ${JSON.stringify(name)}; observe to see what is there` };
   }
@@ -649,8 +952,8 @@ async function resolveByName(
         .join(", ")}); observe and act by node number instead`,
     };
   }
-  state.snapshotId = newSnapshotId(state);
-  return { node: hits[0]!.i };
+  const node = hits[0]!.i;
+  return viaLabel.has(node) ? { node, via_label: true } : { node };
 }
 
 async function doBatch(
@@ -666,7 +969,7 @@ async function doBatch(
     return {
       ok: false,
       code: "batch_too_long",
-      error: `batch has ${steps.length} steps; the cap is ${MAX_BATCH_STEPS}`,
+      error: `batch has ${steps.length} steps; the cap is ${MAX_BATCH_STEPS}. Nothing ran: split it into batches of at most ${MAX_BATCH_STEPS} steps and run them in order`,
     };
   }
   const log: Record<string, unknown>[] = [];
@@ -693,14 +996,16 @@ async function doBatch(
       break;
     }
     const step: ProbeRequest = { ...raw };
+    let resolvedBy: NameResolution | null = null;
     if (step.op === "act" && step.name !== undefined && step.node === undefined) {
-      const resolved = await resolveByName(state, step.name);
+      const resolved = await resolveByName(state, step.name, step.action);
       if ("error" in resolved) {
         log.push({ step: idx + 1, op: "act", name: step.name, ok: false, error: resolved.error });
         break;
       }
       step.node = resolved.node;
       step.snapshot_id = state.snapshotId ?? undefined;
+      resolvedBy = resolved.resolved_by;
     }
     const res = await handle(state, auditDir, step);
     last = res;
@@ -713,6 +1018,7 @@ async function doBatch(
       op: step.op,
       ...(step.name !== undefined ? { name: step.name } : {}),
       ...(step.node !== undefined ? { node: step.node } : {}),
+      ...(resolvedBy !== null && resolvedBy !== "name" ? { resolved_by: resolvedBy } : {}),
       ok: res.ok === true,
       ...(res.snapshot_id !== undefined ? { snapshot_id: res.snapshot_id } : {}),
       ...(res.screenshot_path !== undefined ? { screenshot_path: res.screenshot_path } : {}),
@@ -967,11 +1273,13 @@ async function handle(
       return doObserve(state, auditDir, req.find);
     case "act": {
       if (req.name !== undefined && req.node === undefined) {
-        const resolved = await resolveByName(state, req.name);
+        const resolved = await resolveByName(state, req.name, req.action);
         if ("error" in resolved) {
           return { ok: false, code: "no_such_name", error: resolved.error };
         }
         req = { ...req, node: resolved.node };
+        const acted = await doAct(state, req, auditDir);
+        return resolved.resolved_by === "name" ? acted : { ...acted, resolved_by: resolved.resolved_by };
       }
       return doAct(state, req, auditDir);
     }

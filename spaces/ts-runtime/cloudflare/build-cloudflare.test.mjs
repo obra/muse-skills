@@ -153,6 +153,7 @@ export const Actions = {
       bind(...args) { values = args; return this; },
       async run() { return sqlite.prepare(sql).run(...values); },
       async first() { return sqlite.prepare(sql).get(...values); },
+      async all() { return { success: true, results: sqlite.prepare(sql).all(...values), meta: {} }; },
     };
   } };
   const originalFetch = globalThis.fetch;
@@ -308,6 +309,8 @@ export const Actions = {
     BUCKET: {
       async put(...args) { mutations.push(["put", ...args]); },
       async delete(...args) { mutations.push(["delete", ...args]); },
+      async head() { return null; },
+      async list() { return { objects: [] }; },
     },
   };
   // The dispatcher's viewer headers for a recipient who is not the owner.

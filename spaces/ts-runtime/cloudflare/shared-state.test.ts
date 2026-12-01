@@ -19,13 +19,19 @@ function fixture() {
     INSERT INTO __hatch_shared_state VALUES (1, 1, 1);
     CREATE TABLE __hatch_shared_invocations (id TEXT PRIMARY KEY, kind TEXT, started_at_ms INTEGER);
     CREATE TABLE entries (value TEXT);`);
+  // D1 reports the database size after each statement; tests set it directly.
+  const size = { bytes: 4096 };
   const db = { prepare(sql: string) {
     let values: (string | number | null)[] = [];
     return {
       bind(...args: unknown[]) { values = args as typeof values; return this; },
       async run() { return sqlite.prepare(sql).run(...values); },
       async first<T>() { return sqlite.prepare(sql).get(...values) as T | null; },
+      async all<T>() { return { results: sqlite.prepare(sql).all(...values) as T[], meta: { size_after: size.bytes } }; },
+      async raw() { return sqlite.prepare(sql).values(...values); },
     };
+  }, async batch(statements: { run(): Promise<unknown> }[]) {
+    return Promise.all(statements.map(statement => statement.run()));
   } };
   let assetReads = 0;
   const env = {
@@ -36,7 +42,7 @@ function fixture() {
   };
   const pending: Promise<unknown>[] = [];
   const execution = { waitUntil(promise: Promise<unknown>) { pending.push(promise); } };
-  return { sqlite, db, env, execution, pending, assetReads: () => assetReads };
+  return { sqlite, db, env, execution, pending, size, assetReads: () => assetReads };
 }
 
 function request(body?: unknown, overrides: Record<string, string> = {}) {
@@ -107,7 +113,7 @@ test("stateful assets, blobs, and actions require viewer context bound to this a
 
 test("freezing refuses later writes and retains admitted work until completion", async () => {
   const { sqlite, db } = fixture();
-  const complete = await admitSharedAction(db);
+  const { release: complete } = await admitSharedAction(db);
   sqlite.run("UPDATE __hatch_shared_state SET accepting = 0");
   await expect(admitSharedAction(db)).rejects.toThrow();
   expect(await sharedStateAvailable(db)).toBe(false);
@@ -126,9 +132,9 @@ test("a failed admission reply cannot strand work that never reached its handler
     f.db.prepare = sql => {
       const statement = prepare(sql);
       if (sql.startsWith("INSERT INTO __hatch_shared_invocations")) {
-        const first = statement.first;
-        statement.first = async <T>() => {
-          if (committed) await first<T>();
+        const all = statement.all;
+        statement.all = async <T>() => {
+          if (committed) await all<T>();
           throw new Error("Lost admission reply");
         };
       }
@@ -137,8 +143,7 @@ test("a failed admission reply cannot strand work that never reached its handler
     await expect(admitSharedAction(f.db)).rejects.toThrow("Lost admission reply");
     expect(f.sqlite.query("SELECT count(*) AS n FROM __hatch_shared_invocations").get()).toEqual({ n: 0 });
     f.db.prepare = prepare;
-    const complete = await admitSharedAction(f.db);
-    await complete();
+    await (await admitSharedAction(f.db)).release();
   }
 });
 
@@ -371,8 +376,8 @@ test("a lost admission reply whose cleanup fails is still a retry-safe refusal",
   f.db.prepare = statement => {
     const prepared = prepare(statement);
     if (statement.startsWith("INSERT INTO __hatch_shared_invocations")) {
-      const first = prepared.first;
-      prepared.first = async <T>() => { await first<T>(); throw new Error("Lost admission reply"); };
+      const all = prepared.all;
+      prepared.all = async <T>() => { await all<T>(); throw new Error("Lost admission reply"); };
     }
     return prepared;
   };

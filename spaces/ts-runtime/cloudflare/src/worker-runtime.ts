@@ -8,6 +8,15 @@ import {
   readOnlyBlobs,
   readOnlyDatabase,
 } from "./read-only-access";
+import {
+  blobQuotaBytes,
+  createBlobUsage,
+  databaseQuotaBytes,
+  STORAGE_QUOTA_CODE,
+  STORAGE_QUOTA_MESSAGE,
+  type BlobUsage,
+  type QuotaDatabase,
+} from "./quota";
 import { checkBlob, type UploadChecker } from "./upload-integrity";
 import {
   actionDescription,
@@ -78,6 +87,8 @@ type CloudflareEnv = {
   SPACE_SHORTCODE?: string;
   SPACE_NEEDS_NO_AUTH?: string;
   SPACE_VERSION?: string;
+  SPACE_D1_QUOTA_BYTES?: string;
+  SPACE_R2_QUOTA_BYTES?: string;
 };
 
 type WorkerExecutionContext = {
@@ -307,7 +318,7 @@ function createCtx(
   request: Request,
   action: CloudflareActionDefinition,
   actionCallId: string | undefined,
-  readOnly: boolean,
+  access: "full" | "view" | "over_database_quota",
   hatch: UploadChecker | undefined,
   published: PublishedSpace,
 ): Ctx {
@@ -323,6 +334,10 @@ function createCtx(
   const denyWrite = (): never => {
     throw new SpaceActionForbiddenError(READ_ONLY_DENIAL_MESSAGE, "view_only");
   };
+  const denyDatabaseWrite = access === "view" ? denyWrite : (): never => {
+    throw new SpaceActionForbiddenError(STORAGE_QUOTA_MESSAGE, STORAGE_QUOTA_CODE);
+  };
+  const readOnly = access === "view";
   const blobs = createBlobClient(env, hatch);
   return {
     slug,
@@ -334,11 +349,15 @@ function createCtx(
     tool: createToolClient(),
     db: () => {
       db ??= drizzle(
-        (readOnly ? readOnlyDatabase(env.DB as never, denyWrite) : env.DB) as never,
+        (access === "full" ? env.DB : readOnlyDatabase(env.DB as never, denyDatabaseWrite)) as never,
       ) as unknown as SpaceDb;
       return db;
     },
-    blobs: readOnly ? readOnlyBlobs(blobs, denyWrite) : blobs,
+    // Each blob put also records its size in D1, so a full database refuses
+    // new blobs too; reads and deletes still work.
+    blobs: readOnly ? readOnlyBlobs(blobs, denyWrite)
+      : access === "over_database_quota" ? { ...blobs, put: async () => denyDatabaseWrite() }
+      : blobs,
     ...(published.savedProductLists !== undefined
       ? { savedProductLists: published.savedProductLists }
       : {}),
@@ -526,25 +545,41 @@ function metadataFromR2Object(object: R2Object): BlobMetadata {
   };
 }
 
+let reportedMissingDatabaseSize = false;
+
 // --- Blob client ---
 
-export function createCheckedPut(bucket: R2Bucket, hatch: UploadChecker | undefined): BlobClient["put"] {
+export function createCheckedPut(
+  bucket: R2Bucket,
+  hatch: UploadChecker | undefined,
+  usage?: BlobUsage,
+): BlobClient["put"] {
   return async (key, data, options) => {
     const normalizedKey = normalizeBlobKey(key);
     const visibility = options?.public === true ? "public" : "private";
     const releasedKey = r2Key(visibility, normalizedKey);
     const checked = await checkBlob(data, options?.contentType, hatch, releasedKey);
+    if (usage && !await usage.reserve(normalizedKey, checked.bytes.byteLength)) {
+      throw new SpaceActionForbiddenError(STORAGE_QUOTA_MESSAGE, STORAGE_QUOTA_CODE);
+    }
     const opposite = visibility === "public" ? "private" : "public";
-    await bucket.delete(r2Key(opposite, normalizedKey));
-    await bucket.put(releasedKey, checked.bytes, {
-      httpMetadata: { contentType: checked.contentType },
-      customMetadata: checked.customMetadata,
-    });
+    try {
+      await bucket.delete(r2Key(opposite, normalizedKey));
+      await bucket.put(releasedKey, checked.bytes, {
+        httpMetadata: { contentType: checked.contentType },
+        customMetadata: checked.customMetadata,
+      });
+    } catch (error) {
+      await usage?.resync(normalizedKey).catch(() => {});
+      throw error;
+    }
+    await usage?.stored(normalizedKey, checked.bytes.byteLength);
   };
 }
 
 function createBlobClient(env: CloudflareEnv, hatch: UploadChecker | undefined): BlobClient {
   const bucket = env.BUCKET;
+  const usage = createBlobUsage(env.DB as unknown as QuotaDatabase, bucket, blobQuotaBytes(env));
   let signingKeyPromise: Promise<CryptoKey> | null = null;
 
   function getSigningKey(): Promise<CryptoKey> {
@@ -565,7 +600,7 @@ function createBlobClient(env: CloudflareEnv, hatch: UploadChecker | undefined):
   }
 
   return {
-    put: createCheckedPut(bucket, hatch),
+    put: createCheckedPut(bucket, hatch, usage),
     async getUrl(key, options) {
       const normalizedKey = normalizeBlobKey(key);
       const resolved = await resolveObject(normalizedKey);
@@ -586,6 +621,7 @@ function createBlobClient(env: CloudflareEnv, hatch: UploadChecker | undefined):
         bucket.delete(r2Key("public", normalizedKey)),
         bucket.delete(r2Key("private", normalizedKey)),
       ]);
+      await usage.deleted(normalizedKey);
     },
     async head(key) {
       const normalizedKey = normalizeBlobKey(key);
@@ -808,7 +844,16 @@ export function createWorker(
 
       // The read-only wrappers do not cover direct fetches from handlers.
       // Every handler must remain counted until all its awaited effects settle.
-      finish = await admitSharedAction(env.DB);
+      const admission = await admitSharedAction(env.DB);
+      finish = admission.release;
+      if (admission.databaseBytes === undefined && !reportedMissingDatabaseSize) {
+        // Without D1's size the database quota cannot apply; say so once per isolate.
+        reportedMissingDatabaseSize = true;
+        console.warn(JSON.stringify({ event: "hatch_shared_artifact_quota", code: "database_size_unreported" }));
+      }
+      // The owner keeps writing so they can delete data from inside the app.
+      const overDatabaseQuota = admission.databaseBytes !== undefined && viewer?.isOwner !== true &&
+        admission.databaseBytes >= databaseQuotaBytes(env);
       const data = await action.handler(
         createCtx(
           slug,
@@ -816,7 +861,7 @@ export function createWorker(
           request,
           action,
           normalizeActionCallId(body.actionCallId),
-          readOnly,
+          readOnly ? "view" : overDatabaseQuota ? "over_database_quota" : "full",
           hatch,
           published,
         ),

@@ -1,11 +1,16 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  type AccessibleNameElement,
+  type AccessibleNameQuery,
   hash32,
   lookDirective,
   narrowToFind,
   parseProbeArgv,
   requestFromArgv,
+  normalizeControlName,
+  resolveByAccessibleName,
+  resolveWithFallbacks,
 } from "./probe-ui-cli";
 import {
   MAX_OBSERVE_NODES,
@@ -344,5 +349,227 @@ describe("reachability classification (walk script shape)", () => {
     // the emitted script, which is what the page actually runs.
     expect(script).toContain("\\s+");
     expect(script).not.toMatch(/replace\(\/s\+/);
+  });
+});
+
+function element(node: number | null, visible = true, labelNode: number | null = null): AccessibleNameElement {
+  return {
+    isVisible: async () => visible,
+    getAttribute: async (name) => (name === OBSERVE_ATTR && node !== null ? String(node) : null),
+    evaluate: async <R>() => (labelNode === null ? null : String(labelNode)) as R,
+  };
+}
+
+/** A page whose `getByLabel` and `getByRole(role)` answer from fixed tables. */
+function page(
+  byLabel: Record<string, AccessibleNameElement[]>,
+  byRole: Record<string, AccessibleNameElement[]> = {},
+): AccessibleNameQuery {
+  return {
+    getByLabel: (name) => ({ all: async () => byLabel[name] ?? [] }),
+    getByRole: (role, { name }) => ({ all: async () => byRole[`${role}:${name}`] ?? [] }),
+  };
+}
+
+const walked = [
+  { i: 1, tag: "input" },
+  { i: 2, tag: "button" },
+  { i: 3, tag: "input" },
+  { i: 4, tag: "button" },
+];
+
+describe("accessible-name fallback", () => {
+  test("an input labelled by <label for> resolves through its label", async () => {
+    const labelled = element(3);
+    const result = await resolveByAccessibleName(
+      page({ "New grocery item": [labelled] }, { "textbox:New grocery item": [labelled] }),
+      walked,
+      "New grocery item",
+    );
+    expect(result).toEqual({ node: 3 });
+  });
+
+  test("an aria-labelledby control resolves through its role and name", async () => {
+    const result = await resolveByAccessibleName(page({}, { "button:Save list": [element(2)] }), walked, "Save list");
+    expect(result).toEqual({ node: 2 });
+  });
+
+  test("two visible matches give the ambiguous-name error", async () => {
+    const result = await resolveByAccessibleName(
+      page({}, { "button:Delete": [element(2), element(4)] }),
+      walked,
+      "Delete",
+    );
+    expect(result).toEqual({
+      error: '2 visible nodes match "Delete" (2:button, 4:button); observe and act by node number instead',
+    });
+  });
+
+  test("no match gives the missing-name error", async () => {
+    const result = await resolveByAccessibleName(page({}), walked, "Nothing here");
+    expect(result).toEqual({ error: 'no visible node named "Nothing here"; observe to see what is there' });
+  });
+
+  test("a <label>-wrapped opacity-0 checkbox the walk did not number does not resolve", async () => {
+    // In Chromium the walk skips the transparent checkbox, so getByLabel finds an
+    // element with no node number and the name stays unresolved.
+    const result = await resolveByAccessibleName(
+      page({ Bought: [element(null)] }, { "checkbox:Bought": [element(null)] }),
+      walked,
+      "Bought",
+    );
+    expect(result).toEqual({ error: 'no visible node named "Bought"; observe to see what is there' });
+  });
+
+  test("a button name that differs from its text only by emoji spacing stays unresolved", async () => {
+    // Text "💾Export" has accessible name "💾Export", so an exact role lookup for
+    // "💾 Export" finds nothing; normalizing emoji and symbols is out of scope here.
+    const result = await resolveByAccessibleName(page({}, { "button:💾Export": [element(2)] }), walked, "💾 Export");
+    expect(result).toEqual({ error: 'no visible node named "💾 Export"; observe to see what is there' });
+  });
+
+  test("hidden elements and elements the walk did not number are ignored", async () => {
+    const result = await resolveByAccessibleName(
+      page({ Notes: [element(1, false), element(null), element(9)] }),
+      walked,
+      "Notes",
+    );
+    expect(result).toEqual({ error: 'no visible node named "Notes"; observe to see what is there' });
+  });
+});
+
+const named = [
+  { i: 1, tag: "input", name: "Add an item — milk, eggs, basil…", interactive: true },
+  { i: 2, tag: "h2", name: "Add supplier", interactive: false },
+  { i: 3, tag: "button", name: "Add supplier", interactive: true },
+  { i: 4, tag: "button", name: "💾Export", interactive: true },
+  { i: 5, tag: "button", name: "Delete", interactive: true },
+  { i: 6, tag: "button", name: "Delete", interactive: true },
+];
+
+describe("name fallbacks", () => {
+  test("a name the walk already matches resolves the same way", async () => {
+    expect(await resolveWithFallbacks(page({}), named, "Add an item")).toEqual({ node: 1, resolved_by: "name" });
+  });
+
+  test("a heading and a button with one name resolve to the button", async () => {
+    expect(await resolveWithFallbacks(page({}), named, "Add supplier")).toEqual({
+      node: 3,
+      resolved_by: "single_interactive",
+    });
+  });
+
+  test("a partial name shared by a card and a different button stays ambiguous", async () => {
+    const list = [
+      { i: 1, tag: "li", name: "🛒 Groceries · 4 items", interactive: false },
+      { i: 2, tag: "button", name: "Delete Groceries", interactive: true },
+    ];
+    expect(await resolveWithFallbacks(page({}), list, "Groceries")).toEqual({
+      error: '2 visible nodes match "Groceries" (1:li, 2:button); observe and act by node number instead',
+    });
+  });
+
+  test("a decorated button inside a dialog whose text contains its name resolves by its cleaned-up name", async () => {
+    const dialog = [
+      { i: 1, tag: "div", name: "New habit ＋ Add habit Cancel", interactive: false },
+      { i: 2, tag: "button", name: "＋ Add habit", interactive: true },
+    ];
+    expect(await resolveWithFallbacks(page({}), dialog, "Add habit")).toEqual({ node: 2, resolved_by: "normalized_name" });
+  });
+
+  test("a counted button and the heading over its list resolve to the button", async () => {
+    const blog = [
+      { i: 3, tag: "button", name: "💬 Comments (3)", interactive: true },
+      { i: 6, tag: "h3", name: "Comments on this post", interactive: false },
+    ];
+    expect(await resolveWithFallbacks(page({}), blog, "Comments")).toEqual({ node: 3, resolved_by: "single_interactive" });
+  });
+
+  test("a fill goes to the field, not the label text that shares its name", async () => {
+    const form = [
+      { i: 1, tag: "div", name: "Your name", interactive: false },
+      { i: 2, tag: "input", name: "e.g. Alex Rivera", interactive: true },
+    ];
+    const field = element(2);
+    const labelled = page({ "Your name": [field] });
+    expect(await resolveWithFallbacks(labelled, form, "Your name", "fill")).toEqual({
+      node: 2,
+      resolved_by: "accessible_name",
+    });
+    expect(await resolveWithFallbacks(labelled, form, "Your name", "click")).toEqual({ node: 1, resolved_by: "name" });
+  });
+
+  test("a fill goes to a contenteditable editor before a search field that contains its name", async () => {
+    const notes = [
+      { i: 1, tag: "input", name: "Search notes", interactive: true },
+      { i: 2, tag: "div", name: "Notes", interactive: true, editable: true as const },
+    ];
+    expect(await resolveWithFallbacks(page({}), notes, "Notes", "fill")).toEqual({ node: 2, resolved_by: "name" });
+  });
+
+  test("an exact accessible name beats a partial walked name", async () => {
+    // A textarea labelled "Notes" walks as its placeholder; "Search notes"
+    // only contains the request.
+    const nodes = [
+      { i: 1, tag: "input", name: "Search notes", interactive: true },
+      { i: 2, tag: "textarea", name: "Write here…", interactive: true },
+    ];
+    const labelled = page({ Notes: [element(2)] });
+    for (const action of ["fill", "click"]) {
+      expect(await resolveWithFallbacks(labelled, nodes, "Notes", action)).toEqual({
+        node: 2,
+        resolved_by: "accessible_name",
+      });
+    }
+    // With no exact match anywhere, the partial walked name still resolves.
+    expect(await resolveWithFallbacks(page({}), nodes, "Notes", "click")).toEqual({ node: 1, resolved_by: "name" });
+  });
+
+  test("a fill does not go to a field that only contains the name", async () => {
+    const nodes = [
+      { i: 1, tag: "h2", name: "Notes", interactive: false },
+      { i: 2, tag: "input", name: "Search notes", interactive: true },
+    ];
+    expect(await resolveWithFallbacks(page({}), nodes, "Notes", "fill")).toEqual({ node: 1, resolved_by: "name" });
+  });
+
+  test("two interactive matches stay ambiguous", async () => {
+    expect(await resolveWithFallbacks(page({}), named, "Delete")).toEqual({
+      error: '2 visible nodes match "Delete" (5:button, 6:button); observe and act by node number instead',
+    });
+  });
+
+  test("emoji and spacing differences resolve through the normalized name", async () => {
+    expect(await resolveWithFallbacks(page({}), named, "💾 Export")).toEqual({ node: 4, resolved_by: "normalized_name" });
+  });
+
+  test("a <label> name resolves through the accessible name", async () => {
+    const labelled = element(1);
+    expect(await resolveWithFallbacks(page({ "New grocery item": [labelled] }), named, "New grocery item")).toEqual({
+      node: 1,
+      resolved_by: "accessible_name",
+    });
+  });
+
+  test("a hidden checkbox resolves to its walked <label>", async () => {
+    const hidden = element(null, true, 5);
+    expect(await resolveWithFallbacks(page({ "Mark milk as bought": [hidden] }), named, "Mark milk as bought")).toEqual({
+      node: 5,
+      resolved_by: "hidden_input_label",
+    });
+  });
+
+  test("a miss names the closest visible controls", async () => {
+    const result = await resolveWithFallbacks(page({}), named, "Add new supplier");
+    expect(result).toEqual({
+      error:
+        'no visible node named "Add new supplier"; observe to see what is there. ' +
+        'Closest visible controls: "Add supplier", "Add an item — milk, eggs, basil…", "Delete"',
+    });
+  });
+
+  test("normalization drops emoji, symbols and punctuation", () => {
+    expect(normalizeControlName("＋ Add  habit 🌱")).toBe("add habit");
+    expect(normalizeControlName("Save & close!")).toBe("save close");
   });
 });

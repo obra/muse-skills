@@ -251,7 +251,8 @@ test("the worker captures per-request HATCH and keeps authentication and error r
     async handler(ctx, args) { await ctx.blobs.put(args.key, DATA); return null; },
   }) }, "demo");
   const env = {
-    DB: { prepare() { return { bind() { return this; }, async run() {}, async first<T>() { return {} as T; } }; } },
+    DB: { prepare() { return { bind() { return this; }, async run() {}, async first<T>() { return {} as T; },
+      async all<T>() { return { results: [{}] as T[] }; } }; } },
     BUCKET: f.bucket, SPACE_SHORTCODE: "demo-123", ASSETS: { async fetch() { return new Response(); } },
   };
   const request = (key: string, authenticated = true) => new Request("https://demo-123.example/actions", {

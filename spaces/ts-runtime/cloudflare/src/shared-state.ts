@@ -2,6 +2,7 @@ type Statement = {
   bind(...values: unknown[]): Statement;
   run(): Promise<unknown>;
   first<T>(): Promise<T | null>;
+  all<T>(): Promise<{ results?: T[]; meta?: { size_after?: unknown } }>;
 };
 
 export type SharedDatabase = { prepare(sql: string): Statement };
@@ -17,23 +18,33 @@ export class SharedStateUnavailable extends Error {
 // have stopped merely because a deadline elapsed.
 const RELEASE_ATTEMPTS = 3;
 
-export async function admitSharedAction(db: SharedDatabase): Promise<() => Promise<void>> {
+export type Admission = {
+  release(): Promise<void>;
+  /** D1's size after the admission write, when it reports one. */
+  databaseBytes: number | undefined;
+};
+
+export async function admitSharedAction(db: SharedDatabase): Promise<Admission> {
   const id = crypto.randomUUID();
-  let admitted: { id: string } | null;
+  let admitted: Awaited<ReturnType<Statement["all"]>>;
   try {
     admitted = await db.prepare(`INSERT INTO __hatch_shared_invocations (id, kind, started_at_ms)
       SELECT ?, 'action', ? FROM __hatch_shared_state
       WHERE id = 1 AND version = 1 AND accepting = 1
         AND NOT EXISTS (SELECT 1 FROM __hatch_shared_invocations WHERE kind = 'deploy')
-      RETURNING id`).bind(id, Date.now()).first<{ id: string }>();
+      RETURNING id`).bind(id, Date.now()).all<{ id: string }>();
   } catch (error) {
     // Admission may have committed before its reply was lost. The handler has
     // not started, so removing this exact invocation cannot release live work.
     await release(db, id, "lost_admission");
     throw error;
   }
-  if (!admitted) throw new SharedStateUnavailable();
-  return () => release(db, id, "after_handler");
+  if (!admitted.results?.length) throw new SharedStateUnavailable();
+  const size = admitted.meta?.size_after;
+  return {
+    release: () => release(db, id, "after_handler"),
+    databaseBytes: typeof size === "number" && Number.isFinite(size) ? size : undefined,
+  };
 }
 
 // A failed release never replaces the caller's outcome: a finished action keeps

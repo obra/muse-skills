@@ -14,8 +14,7 @@ have its own shape. These examples suggest what different formats offer:
   requested format. If they asked for a PDF, create and deliver the PDF.
   A widget or summary can accompany it but cannot replace it.
 
-Let the content, occasion and user's taste guide the choice. The pairing
-welcome has its own instructions to celebrate the connection with a card.
+Let the content, occasion and user's taste guide the choice.
 
 Lead with the useful result. While a file is being made or delivered, say what
 is still pending and distinguish it from any earlier text update. Your other
