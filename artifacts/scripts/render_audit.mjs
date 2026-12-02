@@ -834,16 +834,17 @@ async function probeStructure(page, selector) {
 // A rectangle drawn with PIL is valid image bytes, so it decodes and clears both
 // checks above; a prod deck shipped two that way. Pixels cannot separate them
 // either, since `image-directive.md` approves flat vector as an art direction.
-// `media.generate_image` writes a JSON sidecar next to its output and drawing
-// cannot fake one, so the sidecar is the provenance marker.
+// `media.generate_image` and `media.image_gen` write a JSON sidecar next to their
+// output and drawing cannot fake one, so the sidecar is the provenance marker.
 //
-// Counting sidecars alone would NOT work. media-generation's `client.rs` calls
-// `write_payload_to_disk` before it downloads anything and without inspecting the
-// result, so a refused or empty generation leaves a sidecar with no image behind
-// it. A refusal is the most likely reason a builder starts drawing rectangles, so
-// a bare count would pass exactly the deck this exists to fail. The payload's
-// `attachments` array is what carries the returned media, so a sidecar counts only
-// when it has one.
+// Counting sidecars alone would NOT work. For `media.generate_image`,
+// media-generation's `client.rs` calls `write_payload_to_disk` before it downloads
+// anything and without inspecting the result, so a refused or empty generation
+// leaves a sidecar with no image behind it. A refusal is the most likely reason a
+// builder starts drawing rectangles, so a bare count would pass exactly the deck
+// this exists to fail. Both sidecars list the returned media in `attachments`
+// (`media.image_gen` writes its sidecar only after the image, with one entry naming
+// the file), so a sidecar counts only when that array has an entry.
 //
 // Everything without a sidecar is `drawn`: a chart, a sourced photo, a hand-made
 // placeholder. Reported for the failure message, never counted, and provenance
