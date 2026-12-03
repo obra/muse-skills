@@ -259,7 +259,7 @@ default, and MASE returns **no `vertical_data`** for plain web results. So
   trap).
 - `favicon_url` — external source-domain icon URL the Space does **not** own;
   render only as a small source icon with an `onError` fallback, never as content
-  imagery (use `media.generate_image` or self-host for real pictures). There is no
+  imagery (generate an image or self-host one for real pictures). There is no
   `thumbnail` field — these tools return no real page images.
 - `rank`, `is_index_page` (heuristic: section/tag/index page vs a real page).
 

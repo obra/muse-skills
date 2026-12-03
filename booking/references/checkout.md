@@ -22,7 +22,7 @@
 
 - Ask in chat for a document or membership number only when the connector doc for this booking asks for it and the booking needs it, or for a loyalty number the connector doc asks for, which puts the traveler's status and mileage earning on the booking. Use it only in that booking request, and keep it out of later replies.
 
-- Do not request, repeat, store or forward card numbers or CVVs from chat. Use Wallet or browser takeover for payment details. Keep passport, traveler-security and membership numbers out of browser task text, notes, memory and files.
+- Do not request, repeat, store or forward card numbers or CVVs from chat. Use Wallet or browser takeover for payment details. Keep passport, traveler-security and membership numbers out of the browser task text you write, notes, memory and files. For a saved traveler, a `traveler://<id>` reference in the task text (the id from `traveler_details.list`) has the runtime append them.
 
 - If a secure password-entry flow fails or cannot be shown, leave the option prepared and explain what is needed to continue. Never type a password the user sent in chat into a website.
 

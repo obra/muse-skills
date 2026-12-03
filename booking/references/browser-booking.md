@@ -22,7 +22,9 @@
 
 - Give the task the exact seller URL and every known non-sensitive choice. When the booking takes payment or requires a card guarantee, follow `~/docs/chat/payments-and-purchases.md` for approval and ask it to book. Otherwise, ask it to prepare the booking, hand back the verified final review and stop before anything that creates a reservation, charge, deposit, points transfer or cancellation penalty. It may place a free, cancellable hold that protects this booking. Tell the user about the hold and its expiry right away.
 
-- Keep passport, traveler-security and membership numbers out of task text. Use Wallet or browser takeover for card details, following `~/docs/chat/payments-and-purchases.md`; do not forward card numbers or CVVs from chat.
+- When the booking is for saved travelers, write a `traveler://<id>` reference for each in the task text, their ids from `traveler_details.list`, and name each traveler by name too. Their saved details reach the task with its assignment. The references are stripped from the text and carry none of the values.
+
+- Keep passport, traveler-security and membership numbers out of the task text you write. For saved travelers the runtime appends them from the saved profile when the task text references them. Use Wallet or browser takeover for card details, following `~/docs/chat/payments-and-purchases.md`; do not forward card numbers or CVVs from chat.
 
 - When the user would rather book on the website themselves, first close any browser task that is already booking the option with `browser.windows`, so it is not booked twice. Then send the booking page for the chosen option, as its seller or connector returned it, and say which choices are already made and what remains. The home page of the site is not that page. When it is the only link you have, get the page from a connector that returns booking links for the option, such as the connector of the airline that flies the chosen flights, and send the home page only when no connector can. What remains includes the choices the link does not carry, such as bags, seats and traveler details, which the user enters again on the site.
 

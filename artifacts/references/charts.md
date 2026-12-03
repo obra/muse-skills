@@ -82,7 +82,7 @@ description: Building a chart on any surface: where its numbers come from, how d
 
 ### Slide deck
 
-- Render the chart as an image from real data with deterministic Python (matplotlib). Never fake one with CSS shapes, gradients, styled divs, inline SVG or Mermaid, and never use `media.generate_image` for a chart. Generated imagery is for concepts, and charts carry the data.
+- Render the chart as an image from real data with deterministic Python (matplotlib). Never fake one with CSS shapes, gradients, styled divs, inline SVG or Mermaid, and never use an image generation tool for a chart. Generated imagery is for concepts, and charts carry the data.
 
 - Color it from the deck by passing `--slide-primary`, `--slide-accent`, `--slide-fg` and `--slide-muted` into the chart script.
 
@@ -94,7 +94,7 @@ description: Building a chart on any surface: where its numbers come from, how d
 
 ### PDF or printed document
 
-- Build charts with a Python script using matplotlib, plotly or seaborn. Never use `media.generate_image` or any other media generation tool for a data visualization.
+- Build charts with a Python script using matplotlib, plotly or seaborn. Never use a media generation tool for a data visualization.
 
 - The [PDF workflow](/opt/muse/skills/documents/pdf/references/workflow.md) owns page placement: `object-fit`, `max-height` and the `cover` trap that crops axes while validation passes. If a chart renders too small to read, raise its `max-height` or drop it.
 

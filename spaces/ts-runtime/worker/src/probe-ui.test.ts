@@ -10,7 +10,13 @@ import {
   requestFromArgv,
   normalizeControlName,
   resolveByAccessibleName,
+  resolveByNameWith,
   resolveWithFallbacks,
+  scrollNameIntoView,
+  type NameMiss,
+  type ResolveByNameDeps,
+  type ScrollLocator,
+  type ScrollQuery,
 } from "./probe-ui-cli";
 import {
   MAX_OBSERVE_NODES,
@@ -402,12 +408,13 @@ describe("accessible-name fallback", () => {
     );
     expect(result).toEqual({
       error: '2 visible nodes match "Delete" (2:button, 4:button); observe and act by node number instead',
+      miss: "ambiguous",
     });
   });
 
   test("no match gives the missing-name error", async () => {
     const result = await resolveByAccessibleName(page({}), walked, "Nothing here");
-    expect(result).toEqual({ error: 'no visible node named "Nothing here"; observe to see what is there' });
+    expect(result).toEqual({ error: 'no visible node named "Nothing here"; observe to see what is there', miss: "missing" });
   });
 
   test("a <label>-wrapped opacity-0 checkbox the walk did not number does not resolve", async () => {
@@ -418,14 +425,14 @@ describe("accessible-name fallback", () => {
       walked,
       "Bought",
     );
-    expect(result).toEqual({ error: 'no visible node named "Bought"; observe to see what is there' });
+    expect(result).toEqual({ error: 'no visible node named "Bought"; observe to see what is there', miss: "missing" });
   });
 
   test("a button name that differs from its text only by emoji spacing stays unresolved", async () => {
     // Text "💾Export" has accessible name "💾Export", so an exact role lookup for
     // "💾 Export" finds nothing; normalizing emoji and symbols is out of scope here.
     const result = await resolveByAccessibleName(page({}, { "button:💾Export": [element(2)] }), walked, "💾 Export");
-    expect(result).toEqual({ error: 'no visible node named "💾 Export"; observe to see what is there' });
+    expect(result).toEqual({ error: 'no visible node named "💾 Export"; observe to see what is there', miss: "missing" });
   });
 
   test("hidden elements and elements the walk did not number are ignored", async () => {
@@ -434,7 +441,7 @@ describe("accessible-name fallback", () => {
       walked,
       "Notes",
     );
-    expect(result).toEqual({ error: 'no visible node named "Notes"; observe to see what is there' });
+    expect(result).toEqual({ error: 'no visible node named "Notes"; observe to see what is there', miss: "missing" });
   });
 });
 
@@ -466,6 +473,7 @@ describe("name fallbacks", () => {
     ];
     expect(await resolveWithFallbacks(page({}), list, "Groceries")).toEqual({
       error: '2 visible nodes match "Groceries" (1:li, 2:button); observe and act by node number instead',
+      miss: "ambiguous",
     });
   });
 
@@ -536,6 +544,7 @@ describe("name fallbacks", () => {
   test("two interactive matches stay ambiguous", async () => {
     expect(await resolveWithFallbacks(page({}), named, "Delete")).toEqual({
       error: '2 visible nodes match "Delete" (5:button, 6:button); observe and act by node number instead',
+      miss: "ambiguous",
     });
   });
 
@@ -565,11 +574,119 @@ describe("name fallbacks", () => {
       error:
         'no visible node named "Add new supplier"; observe to see what is there. ' +
         'Closest visible controls: "Add supplier", "Add an item — milk, eggs, basil…", "Delete"',
+      miss: "missing",
     });
   });
 
   test("normalization drops emoji, symbols and punctuation", () => {
     expect(normalizeControlName("＋ Add  habit 🌱")).toBe("add habit");
     expect(normalizeControlName("Save & close!")).toBe("save close");
+  });
+});
+
+describe("resolveByNameWith scroll-into-view retry", () => {
+  type Node = Parameters<ResolveByNameDeps["resolve"]>[0][number];
+  const miss: NameMiss = { error: 'no visible node named "Add account"; observe to see what is there', miss: "missing" };
+  /** A page whose walk shows `before` until the scroll runs, then `after`;
+   *  resolution is a plain exact-name lookup. */
+  function fakePage(before: Node[], after: Node[], scrolls = true) {
+    let scrolled = false;
+    const calls = { walks: 0, scrolls: 0 };
+    const deps: ResolveByNameDeps = {
+      walk: async () => {
+        calls.walks += 1;
+        return scrolled ? after : before;
+      },
+      resolve: async (nodes, name) => {
+        const hit = nodes.find((n) => n.name === name);
+        return hit ? { node: hit.i, resolved_by: "name" } : miss;
+      },
+      scrollIntoView: async () => {
+        calls.scrolls += 1;
+        scrolled = scrolls;
+        return scrolls;
+      },
+      newSnapshotId: () => "s2",
+    };
+    return { deps, calls };
+  }
+  const button: Node = { i: 7, name: "Add account", tag: "button", interactive: true };
+  const heading: Node = { i: 3, name: "Add account", tag: "h2", interactive: false };
+
+  test("a miss scrolls, clears the snapshot, re-resolves and marks the step", async () => {
+    const { deps, calls } = fakePage([], [button]);
+    const state = { scrollIntoView: true, snapshotId: "s1" as string | null };
+    let seenAfterScroll: string | null | undefined;
+    const walk = deps.walk;
+    deps.walk = async () => {
+      if (calls.scrolls > 0) seenAfterScroll = state.snapshotId;
+      return walk();
+    };
+    const result = await resolveByNameWith(state, deps, "Add account", "click");
+    expect(result).toEqual({ node: 7, resolved_by: "name", scrolled_into_view: true });
+    expect(seenAfterScroll).toBeNull();
+    expect(state.snapshotId).toBe("s2");
+    expect(calls).toEqual({ walks: 2, scrolls: 1 });
+  });
+
+  test("a scroll that lands on non-control text keeps the miss", async () => {
+    const { deps } = fakePage([], [heading]);
+    const state = { scrollIntoView: true, snapshotId: "s1" as string | null };
+    expect(await resolveByNameWith(state, deps, "Add account", "click")).toEqual(miss);
+    expect(state.snapshotId).toBeNull();
+  });
+
+  test("without the flag, or on an ambiguous name, nothing scrolls", async () => {
+    const off = fakePage([], [button]);
+    expect(await resolveByNameWith({ snapshotId: "s1" }, off.deps, "Add account")).toEqual(miss);
+    expect(off.calls.scrolls).toBe(0);
+    const ambiguous: NameMiss = { error: "2 visible nodes match", miss: "ambiguous" };
+    const tie = fakePage([], [button]);
+    tie.deps.resolve = async () => ambiguous;
+    expect(await resolveByNameWith({ scrollIntoView: true, snapshotId: "s1" }, tie.deps, "Add account")).toEqual(
+      ambiguous,
+    );
+    expect(tie.calls.scrolls).toBe(0);
+  });
+});
+
+describe("scrollNameIntoView", () => {
+  /** Locators over fake elements; `filter({ visible: true })` drops hidden ones
+   *  and `locator()` maps a text match to its control ancestor, if any. */
+  type El = { visible: boolean; control?: El; scrolled?: boolean };
+  function loc(els: El[]): ScrollLocator {
+    return {
+      filter: ({ visible }) => loc(visible ? els.filter((e) => e.visible) : els),
+      locator: () => loc(els.flatMap((e) => (e.control ? [e.control] : []))),
+      count: async () => els.length,
+      first: () => ({
+        scrollIntoViewIfNeeded: async () => {
+          if (!els[0]!.visible) throw new Error("element is not visible");
+          els[0]!.scrolled = true;
+        },
+      }),
+    };
+  }
+  function page(text: El[]): ScrollQuery {
+    return {
+      getByRole: () => loc([]),
+      getByLabel: () => loc([]),
+      getByPlaceholder: () => loc([]),
+      getByText: () => loc(text),
+    };
+  }
+
+  test("a hidden copy ahead of the visible control is skipped", async () => {
+    const shown: El = { visible: true };
+    const hiddenCopy: El = { visible: false, control: { visible: false } };
+    const real: El = { visible: true, control: shown };
+    expect(await scrollNameIntoView(page([hiddenCopy, real]), "Add account")).toBe(true);
+    expect(shown.scrolled).toBe(true);
+  });
+
+  test("text outside any control is not scrolled to", async () => {
+    const headingText: El = { visible: true };
+    expect(await scrollNameIntoView(page([headingText]), "Add account")).toBe(false);
+    expect(headingText.scrolled).toBeUndefined();
   });
 });

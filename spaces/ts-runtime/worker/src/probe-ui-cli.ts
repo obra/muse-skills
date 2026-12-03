@@ -220,6 +220,11 @@ export function parseProbeArgv(argv: string[]): {
   return { op, flags };
 }
 
+/** `serve --scroll-into-view`: a name that matches no walked node is looked
+ *  up on the whole page and scrolled into view before the step gives up; see
+ *  scrollNameIntoView. */
+export const SCROLL_INTO_VIEW_FLAG = "scroll-into-view";
+
 /** Flags each op accepts. Anything else is a mistake worth failing on: in the
  *  production, 10 of 18 sampled runs passed --viewport — an OP, not a flag —
  *  and were silently answered in desktop, so they believed they had checked a
@@ -323,6 +328,8 @@ export function requestFromArgv(
 // ---------------------------------------------------------------------------
 
 interface SessionState {
+  /** `serve --scroll-into-view`. */
+  scrollIntoView?: boolean;
   browser: Browser;
   context: BrowserContext;
   page: Page;
@@ -634,11 +641,116 @@ async function resolveByName(
   state: SessionState,
   name: string,
   action?: string,
-): Promise<ResolvedName | { error: string }> {
-  const walk = await observeNodes(state.page);
-  const resolved = await resolveWithFallbacks(state.page, walk.nodes, name, action);
-  if ("node" in resolved) state.snapshotId = newSnapshotId(state);
+): Promise<ResolvedName | NameMiss> {
+  return resolveByNameWith(
+    state,
+    {
+      walk: async () => (await observeNodes(state.page)).nodes,
+      resolve: (nodes, wanted, act) => resolveWithFallbacks(state.page, nodes, wanted, act),
+      scrollIntoView: (wanted) => scrollNameIntoView(state.page, wanted),
+      newSnapshotId: () => newSnapshotId(state),
+    },
+    name,
+    action,
+  );
+}
+
+/** What resolveByNameWith reads from the live page; tests pass fakes. */
+export interface ResolveByNameDeps {
+  walk(): Promise<WalkedNode[]>;
+  resolve(nodes: WalkedNode[], name: string, action?: string): Promise<ResolvedName | NameMiss>;
+  scrollIntoView(name: string): Promise<boolean>;
+  newSnapshotId(): string;
+}
+
+/** resolveByName over injected page reads. With `--scroll-into-view`, a
+ *  missing name is scrolled into the walked area and resolved again; the
+ *  re-resolved node must be interactive, so a heading or paragraph that shares
+ *  the control's text cannot take the act. */
+export async function resolveByNameWith(
+  state: { scrollIntoView?: boolean; snapshotId: string | null },
+  deps: ResolveByNameDeps,
+  name: string,
+  action?: string,
+): Promise<ResolvedName | NameMiss> {
+  let resolved = await deps.resolve(await deps.walk(), name, action);
+  if (
+    "miss" in resolved &&
+    resolved.miss === "missing" &&
+    state.scrollIntoView === true &&
+    (await deps.scrollIntoView(name))
+  ) {
+    // The scroll moved the walked area, so the walk below renumbers nodes:
+    // an earlier node number must not stay valid if this lookup fails too.
+    state.snapshotId = null;
+    const nodes = await deps.walk();
+    const retried = await deps.resolve(nodes, name, action);
+    if ("node" in retried) {
+      const node = nodes.find((n) => n.i === retried.node);
+      if (node === undefined || !(node.interactive || isFillable(node))) return resolved;
+      resolved = { ...retried, scrolled_into_view: true };
+    } else {
+      resolved = retried;
+    }
+  }
+  if ("node" in resolved) state.snapshotId = deps.newSnapshotId();
   return resolved;
+}
+
+/** Roles a control a builder names is likely to have, for the whole-page
+ *  lookup in scrollNameIntoView. */
+const SCROLL_LOOKUP_ROLES = [
+  "button", "link", "textbox", "searchbox", "combobox", "checkbox", "radio", "switch",
+  "tab", "menuitem", "option", "spinbutton", "slider",
+] as const;
+
+/** The enclosing control of a text match: an element the builder can act on. */
+const TEXT_CONTROL_ANCESTOR =
+  'xpath=ancestor-or-self::*[self::button or self::a or self::label or self::summary or self::select or ' +
+  '@role="button" or @role="link" or @role="tab" or @role="menuitem" or @role="option" or ' +
+  '@role="checkbox" or @role="radio" or @role="switch"][1]';
+
+/** The slice of a Playwright `Locator` scrollNameIntoView uses. */
+export interface ScrollLocator {
+  filter(options: { visible: boolean }): ScrollLocator;
+  locator(selector: string): ScrollLocator;
+  count(): Promise<number>;
+  first(): { scrollIntoViewIfNeeded(options: { timeout: number }): Promise<void> };
+}
+
+/** The slice of a Playwright `Page` scrollNameIntoView uses. */
+export interface ScrollQuery {
+  getByRole(role: (typeof SCROLL_LOOKUP_ROLES)[number], options: { name: string; exact: boolean }): ScrollLocator;
+  getByLabel(name: string, options: { exact: boolean }): ScrollLocator;
+  getByPlaceholder(name: string, options: { exact: boolean }): ScrollLocator;
+  getByText(name: string, options: { exact: boolean }): ScrollLocator;
+}
+
+/** `serve --scroll-into-view`: find the first visible element the whole page
+ *  names `name` (role and accessible name, label, placeholder, or the control
+ *  around an exact text match) and scroll it into view, so a control below the
+ *  walked area resolves on retry instead of costing the builder scroll keys.
+ *  False when nothing visible matches. */
+export async function scrollNameIntoView(page: ScrollQuery, name: string): Promise<boolean> {
+  const candidates = [
+    ...SCROLL_LOOKUP_ROLES.map((role) => page.getByRole(role, { name, exact: true })),
+    page.getByLabel(name, { exact: true }),
+    page.getByPlaceholder(name, { exact: true }),
+    page.getByText(name, { exact: true }).locator(TEXT_CONTROL_ANCESTOR),
+  ].map((locator) => locator.filter({ visible: true }));
+  for (const locator of candidates) {
+    // Several elements can share a name (a table row and a card); scrolling
+    // the first is enough, and resolution still refuses a real ambiguity.
+    const count = await locator.count().catch(() => 0);
+    if (count === 0) continue;
+    const scrolled = await locator
+      .first()
+      .scrollIntoViewIfNeeded({ timeout: 2_000 })
+      .then(() => true)
+      .catch(() => false);
+    if (scrolled) return true;
+  }
+  return false;
 }
 
 /** How resolveByName found a node: the walk's own name (`name`), the name
@@ -657,20 +769,37 @@ export type NameResolution =
 export interface ResolvedName {
   node: number;
   resolved_by: NameResolution;
+  /** Present when the node resolved only after `--scroll-into-view` scrolled
+   *  it into the walked area. */
+  scrolled_into_view?: true;
 }
 
 type WalkedNode = Pick<ObservedNode, "i" | "name" | "tag" | "interactive" | "editable"> & {
   role?: string | null;
 };
 
+/** A name that resolved to no node: none matched (`missing`) or several did
+ *  (`ambiguous`). Callers branch on `miss`, never on the message. */
+export interface NameMiss {
+  error: string;
+  miss: "missing" | "ambiguous";
+}
+
+function missingName(name: string, error = missingNameError(name)): NameMiss {
+  return { error, miss: "missing" };
+}
+
 function missingNameError(name: string): string {
   return `no visible node named ${JSON.stringify(name)}; observe to see what is there`;
 }
 
-function ambiguousNameError(name: string, hits: Array<{ i: number; tag: string }>): string {
-  return `${hits.length} visible nodes match ${JSON.stringify(name)} (${hits
-    .map((h) => `${h.i}:${h.tag}`)
-    .join(", ")}); observe and act by node number instead`;
+function ambiguousName(name: string, hits: Array<{ i: number; tag: string }>): NameMiss {
+  return {
+    error: `${hits.length} visible nodes match ${JSON.stringify(name)} (${hits
+      .map((h) => `${h.i}:${h.tag}`)
+      .join(", ")}); observe and act by node number instead`,
+    miss: "ambiguous",
+  };
 }
 
 /** Walked nodes whose name equals `name` (`exact`), else whose name contains
@@ -712,7 +841,7 @@ export async function resolveWithFallbacks(
   nodes: WalkedNode[],
   name: string,
   action?: string,
-): Promise<ResolvedName | { error: string }> {
+): Promise<ResolvedName | NameMiss> {
   // A fill names a field: try the fields first, so a label or heading that
   // shares the field's name cannot take the fill. Only a whole-name match
   // counts there: a field that merely contains the name ("Search notes" for
@@ -759,7 +888,7 @@ async function resolveAmong(
   nodes: WalkedNode[],
   name: string,
   exactOnly = false,
-): Promise<ResolvedName | { error: string }> {
+): Promise<ResolvedName | NameMiss> {
   const plain = walkedNameHits(nodes, name, (text) => text.trim().toLowerCase());
   if (plain.exact) {
     if (plain.hits.length === 1) return { node: plain.hits[0]!.i, resolved_by: "name" };
@@ -793,16 +922,16 @@ async function resolveAmong(
       resolved_by: accessible.via_label === true ? "hidden_input_label" : "accessible_name",
     };
   }
-  if (!accessible.error.startsWith("no visible node named")) return accessible;
-  if (exactOnly) return { error: missingNameError(name) };
+  if (accessible.miss !== "missing") return accessible;
+  if (exactOnly) return missingName(name);
   // No exact match anywhere: a walked name that contains the request.
   if (plain.hits.length === 1) return { node: plain.hits[0]!.i, resolved_by: "name" };
-  if (plain.hits.length > 1) return { error: ambiguousNameError(name, plain.hits) };
+  if (plain.hits.length > 1) return ambiguousName(name, plain.hits);
   if (normalized.hits.length === 1) {
     return { node: normalized.hits[0]!.i, resolved_by: "normalized_name" };
   }
   if (normalized.hits.length > 1) return singleInteractive(name, normalized);
-  return { error: withClosestNames(missingNameError(name), nodes, name) };
+  return missingName(name, withClosestNames(missingNameError(name), nodes, name));
 }
 
 /** Several walked nodes match. Only nodes whose whole name is the requested
@@ -812,12 +941,12 @@ async function resolveAmong(
 function singleInteractive(
   name: string,
   match: { hits: WalkedNode[]; exact: boolean },
-): ResolvedName | { error: string } {
+): ResolvedName | NameMiss {
   const interactive = match.hits.filter((n) => n.interactive);
   if (match.exact && interactive.length === 1) {
     return { node: interactive[0]!.i, resolved_by: "single_interactive" };
   }
-  return { error: ambiguousNameError(name, match.hits) };
+  return ambiguousName(name, match.hits);
 }
 
 /** Closest visible controls to a missed name, by shared words then edit
@@ -915,7 +1044,7 @@ export async function resolveByAccessibleName(
   page: AccessibleNameQuery,
   walked: Array<{ i: number; tag: string }>,
   name: string,
-): Promise<{ node: number; via_label?: true } | { error: string }> {
+): Promise<{ node: number; via_label?: true } | NameMiss> {
   const queries = [
     page.getByLabel(name, { exact: true }),
     ...ACCESSIBLE_NAME_ROLES.map((role) => page.getByRole(role, { name, exact: true })),
@@ -942,16 +1071,8 @@ export async function resolveByAccessibleName(
     }
   }
   const hits = walked.filter((node) => found.has(node.i));
-  if (hits.length === 0) {
-    return { error: `no visible node named ${JSON.stringify(name)}; observe to see what is there` };
-  }
-  if (hits.length > 1) {
-    return {
-      error: `${hits.length} visible nodes match ${JSON.stringify(name)} (${hits
-        .map((h) => `${h.i}:${h.tag}`)
-        .join(", ")}); observe and act by node number instead`,
-    };
-  }
+  if (hits.length === 0) return missingName(name);
+  if (hits.length > 1) return ambiguousName(name, hits);
   const node = hits[0]!.i;
   return viaLabel.has(node) ? { node, via_label: true } : { node };
 }
@@ -997,6 +1118,7 @@ async function doBatch(
     }
     const step: ProbeRequest = { ...raw };
     let resolvedBy: NameResolution | null = null;
+    let scrolled = false;
     if (step.op === "act" && step.name !== undefined && step.node === undefined) {
       const resolved = await resolveByName(state, step.name, step.action);
       if ("error" in resolved) {
@@ -1006,6 +1128,7 @@ async function doBatch(
       step.node = resolved.node;
       step.snapshot_id = state.snapshotId ?? undefined;
       resolvedBy = resolved.resolved_by;
+      scrolled = resolved.scrolled_into_view === true;
     }
     const res = await handle(state, auditDir, step);
     last = res;
@@ -1019,6 +1142,7 @@ async function doBatch(
       ...(step.name !== undefined ? { name: step.name } : {}),
       ...(step.node !== undefined ? { node: step.node } : {}),
       ...(resolvedBy !== null && resolvedBy !== "name" ? { resolved_by: resolvedBy } : {}),
+      ...(scrolled ? { scrolled_into_view: true } : {}),
       ok: res.ok === true,
       ...(res.snapshot_id !== undefined ? { snapshot_id: res.snapshot_id } : {}),
       ...(res.screenshot_path !== undefined ? { screenshot_path: res.screenshot_path } : {}),
@@ -1279,7 +1403,11 @@ async function handle(
         }
         req = { ...req, node: resolved.node };
         const acted = await doAct(state, req, auditDir);
-        return resolved.resolved_by === "name" ? acted : { ...acted, resolved_by: resolved.resolved_by };
+        return {
+          ...acted,
+          ...(resolved.resolved_by !== "name" ? { resolved_by: resolved.resolved_by } : {}),
+          ...(resolved.scrolled_into_view === true ? { scrolled_into_view: true } : {}),
+        };
       }
       return doAct(state, req, auditDir);
     }
@@ -1504,6 +1632,7 @@ async function serve(flags: Map<string, string>): Promise<number> {
     || (spaceDir ? join(spaceDir, PROBE_DIR, SOCKET_BASENAME) : "");
   const auditSessionId = (flags.get("audit-session") ?? flags.get("session") ?? "").trim() || null;
   const auditDir = (flags.get("audit-dir") ?? "").trim() || null;
+  const scrollIntoView = flags.has(SCROLL_INTO_VIEW_FLAG);
   const proxyServer = (flags.get("proxy-server") ?? "").trim() || null;
   const proxyAuthUsername = (flags.get("proxy-auth-username") ?? "").trim() || null;
   if (!slug || !routeSlug || !url || !socketPath) {
@@ -1682,6 +1811,7 @@ async function serve(flags: Map<string, string>): Promise<number> {
     actedOk: 0,
     lastShotHash: null,
     lastSurfacedShot: null,
+    scrollIntoView,
   };
 
   await writeFile(

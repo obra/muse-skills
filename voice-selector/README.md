@@ -95,7 +95,7 @@ of its previous ratings before reassessment.
 
 ## VD3 additions — October 27, 2026
 
-The 228 `avocado_v2:vd3_*` entries are 1p voice design replacements published
+The 228 `avocado_v2:vd3_*` entries are first-party replacement voices, published
 as new voices; their parent entries and persisted selections keep their
 existing identifiers. The parents are deprecated. Names, descriptions, and scores come from the
 [VD3 sheet](https://docs.google.com/spreadsheets/d/1aONGT0FSwTXmDQHpd2i7VUT77NECjJddqmZhTjNVobU/edit#gid=1732701027).

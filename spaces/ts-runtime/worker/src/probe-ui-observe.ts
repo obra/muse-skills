@@ -313,6 +313,9 @@ export function observeWalkScript(selector: string, attr: string, maxNodes: numb
     return null;
   };
   for (const el of els) {
+    // Chromium still returns boxes for content it does not render: the body of
+    // a closed <details>, a hidden="until-found" panel, content-visibility: hidden.
+    if (!el.checkVisibility()) continue;
     const r = el.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) continue;
     if (r.bottom < 0 || r.top > window.innerHeight * 3) continue;

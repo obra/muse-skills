@@ -5,11 +5,16 @@
 // landmark (a `nav` element or role `navigation`), or an element with role
 // `tab`.
 
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Page } from "playwright";
 
-const BLUEPRINT_MAX_ROUTES = 8;
+/**
+ * The first screen and its first four navigation targets, at two viewports:
+ * ten screenshots at most.
+ */
+const BLUEPRINT_MAX_ROUTES = 5;
 /** Written by the daemon into the output directory before each capture. */
 const BLUEPRINT_REPLACEMENTS_FILENAME = "replacements.json";
 
@@ -37,12 +42,12 @@ export interface BlueprintShot {
 
 export interface BlueprintRoute {
   /**
-   * The position of the first screen's control that opened this route, `null`
-   * for the first screen; the same in the first and final passes, whose slugs
-   * differ once a found string in a name is replaced, so the daemon pairs the
-   * passes' screens by it.
+   * A digest of the key of the first screen's control that opened this route
+   * (see `NavTarget.key`): the same in every capture of the Space, whatever
+   * rows it shows and whatever is replaced, while the slug changes with both.
+   * The daemon pairs the screens of two captures by it.
    */
-  index: number | null;
+  control: string;
   slug: string;
   shots: BlueprintShot[];
   /** The daemon refuses a found string no route in either state matched. */
@@ -65,6 +70,11 @@ export interface BlueprintReport {
    * named with every found string replaced.
    */
   missed: { viewport: string; name: string }[];
+}
+
+/** The key stays in the worker; only this digest of it is reported. */
+export function controlDigest(key: string): string {
+  return createHash("sha256").update(key).digest("hex");
 }
 
 export interface NavTarget {

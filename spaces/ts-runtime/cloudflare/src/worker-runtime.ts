@@ -65,10 +65,17 @@ type R2ObjectBody = R2Object & {
   body: ReadableStream<Uint8Array> | null;
 };
 
+type R2GetOptions = {
+  range?: {
+    offset: number;
+    length: number;
+  };
+};
+
 type R2Bucket = {
   put(key: string, value: BlobPutData, options: R2PutOptions & { onlyIf: { etagDoesNotMatch: string } }): Promise<R2Object | null>;
   put(key: string, value: BlobPutData, options?: R2PutOptions): Promise<R2Object>;
-  get(key: string): Promise<R2ObjectBody | null>;
+  get(key: string, options?: R2GetOptions): Promise<R2ObjectBody | null>;
   head(key: string): Promise<R2Object | null>;
   delete(key: string): Promise<void>;
   list(options?: R2ListOptions): Promise<{
@@ -654,6 +661,107 @@ function createBlobClient(env: CloudflareEnv, hatch: UploadChecker | undefined):
 
 // --- Blob download handler ---
 
+function parseSingleByteRange(rawHeader: string, totalSize: number): { start: number; end: number } | null {
+  const trimmed = rawHeader.trim();
+  if (!trimmed.startsWith("bytes=") || totalSize <= 0) {
+    return null;
+  }
+  const spec = trimmed.slice("bytes=".length);
+  if (spec.includes(",")) {
+    return null;
+  }
+  const dash = spec.indexOf("-");
+  if (dash === -1) {
+    return null;
+  }
+  const startRaw = spec.slice(0, dash).trim();
+  const endRaw = spec.slice(dash + 1).trim();
+
+  if (startRaw === "") {
+    if (!/^\d+$/.test(endRaw)) {
+      return null;
+    }
+    const suffixLen = Number(endRaw);
+    if (!Number.isSafeInteger(suffixLen) || suffixLen <= 0) {
+      return null;
+    }
+    const used = Math.min(suffixLen, totalSize);
+    return { start: totalSize - used, end: totalSize - 1 };
+  }
+
+  if (!/^\d+$/.test(startRaw)) {
+    return null;
+  }
+  const start = Number(startRaw);
+  if (!Number.isSafeInteger(start) || start >= totalSize) {
+    return null;
+  }
+
+  let end: number;
+  if (endRaw === "") {
+    end = totalSize - 1;
+  } else {
+    if (!/^\d+$/.test(endRaw)) {
+      return null;
+    }
+    const parsedEnd = Number(endRaw);
+    if (!Number.isSafeInteger(parsedEnd)) {
+      return null;
+    }
+    end = Math.min(parsedEnd, totalSize - 1);
+  }
+  if (end < start) {
+    return null;
+  }
+  return { start, end };
+}
+
+function normalizeStrongEtag(etag: string): string {
+  const trimmed = etag.trim();
+  if (trimmed.length >= 2 && trimmed.startsWith("\"") && trimmed.endsWith("\"")) {
+    return trimmed.slice(1, -1);
+  }
+  return trimmed;
+}
+
+function ifRangeMatchesEtag(request: Request, etag: string): boolean {
+  const raw = request.headers.get("if-range");
+  if (raw === null) {
+    return true;
+  }
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.startsWith("W/")) {
+    return false;
+  }
+  return normalizeStrongEtag(trimmed) === normalizeStrongEtag(etag);
+}
+
+function blobBaseHeaders(
+  object: R2Object,
+  tokenExpMs: number,
+  contentLength: number,
+): Headers {
+  const metadata = metadataFromR2Object(object);
+  const headers = new Headers();
+  object.writeHttpMetadata(headers);
+  headers.set("content-type", metadata.contentType);
+  // Uploaded documents must not execute with a viewer's app authority.
+  headers.set("content-security-policy", "sandbox");
+  headers.set("x-content-type-options", "nosniff");
+  headers.set("etag", metadata.etag);
+  headers.set("accept-ranges", "bytes");
+  headers.set("content-length", String(contentLength));
+  let cacheControl: string;
+  if (metadata.public) {
+    cacheControl = "public, max-age=31536000, immutable";
+  } else {
+    const remainingSecs = Math.max(0, Math.floor((tokenExpMs - Date.now()) / 1000));
+    cacheControl = `private, max-age=${remainingSecs}`;
+  }
+  headers.set("cache-control", cacheControl);
+  return headers;
+}
+
 async function handleBlobDownload(request: Request, env: CloudflareEnv): Promise<Response> {
   const url = new URL(request.url);
   const pathname = url.pathname;
@@ -683,6 +791,7 @@ async function handleBlobDownload(request: Request, env: CloudflareEnv): Promise
   }
 
   let tokenExpMs = 0;
+  let headObj: R2Object | null = null;
   if (requireToken) {
     const token = url.searchParams.get("token");
     if (!token) {
@@ -697,43 +806,73 @@ async function handleBlobDownload(request: Request, env: CloudflareEnv): Promise
     if (!parsed || parsed.key !== payload.key) {
       return jsonResponse({ error: "Token does not match requested blob" }, 401);
     }
-    const head = await env.BUCKET.head(r2LookupKey);
-    if (!head) {
+    headObj = await env.BUCKET.head(r2LookupKey);
+    if (!headObj) {
       return jsonResponse({ error: "Blob not found" }, 404);
     }
-    if (head.etag !== payload.etag) {
+    if (headObj.etag !== payload.etag) {
       return jsonResponse({ error: "Token etag does not match blob" }, 401);
     }
     tokenExpMs = payload.exp;
+  }
+
+  const rawRange = request.headers.get("range")?.trim() ?? "";
+  if (rawRange.length > 0) {
+    headObj ??= await env.BUCKET.head(r2LookupKey);
+    if (!headObj) {
+      return jsonResponse({ error: "Blob not found" }, 404);
+    }
+    if (ifRangeMatchesEtag(request, headObj.etag)) {
+      const window = parseSingleByteRange(rawRange, headObj.size);
+      if (!window) {
+        const headers = blobBaseHeaders(headObj, tokenExpMs, 0);
+        headers.set("content-range", `bytes */${headObj.size}`);
+        return new Response(null, { status: 416, headers });
+      }
+      const windowLen = window.end - window.start + 1;
+      if (request.method === "HEAD") {
+        const headers = blobBaseHeaders(headObj, tokenExpMs, windowLen);
+        headers.set("content-range", `bytes ${window.start}-${window.end}/${headObj.size}`);
+        return new Response(null, { status: 206, headers });
+      }
+      const partial = await env.BUCKET.get(r2LookupKey, {
+        range: { offset: window.start, length: windowLen },
+      });
+      if (partial === null) {
+        return jsonResponse({ error: "Blob not found" }, 404);
+      }
+      if (partial.etag === headObj.etag && partial.size === headObj.size) {
+        const headers = blobBaseHeaders(partial, tokenExpMs, windowLen);
+        headers.set("content-range", `bytes ${window.start}-${window.end}/${partial.size}`);
+        return new Response(partial.body, { status: 206, headers });
+      }
+      await partial.body?.cancel().catch(() => {});
+      if (requireToken) {
+        return jsonResponse({ error: "Token etag does not match blob" }, 401);
+      }
+    }
+  }
+
+  if (request.method === "HEAD") {
+    headObj ??= await env.BUCKET.head(r2LookupKey);
+    if (!headObj) {
+      return jsonResponse({ error: "Blob not found" }, 404);
+    }
+    const headers = blobBaseHeaders(headObj, tokenExpMs, headObj.size);
+    return new Response(null, { status: 200, headers });
   }
 
   const object = await env.BUCKET.get(r2LookupKey);
   if (object === null) {
     return jsonResponse({ error: "Blob not found" }, 404);
   }
-
-  const metadata = metadataFromR2Object(object);
-  const headers = new Headers();
-  object.writeHttpMetadata(headers);
-  headers.set("content-type", metadata.contentType);
-  // Uploaded documents must not execute with a viewer's app authority.
-  headers.set("content-security-policy", "sandbox");
-  headers.set("x-content-type-options", "nosniff");
-  headers.set("etag", metadata.etag);
-  headers.set("content-length", String(metadata.sizeBytes));
-  let cacheControl: string;
-  if (metadata.public) {
-    cacheControl = "public, max-age=31536000, immutable";
-  } else {
-    const remainingSecs = Math.max(0, Math.floor((tokenExpMs - Date.now()) / 1000));
-    cacheControl = `private, max-age=${remainingSecs}`;
+  if (requireToken && headObj && object.etag !== headObj.etag) {
+    await object.body?.cancel().catch(() => {});
+    return jsonResponse({ error: "Token etag does not match blob" }, 401);
   }
-  headers.set("cache-control", cacheControl);
 
-  return new Response(request.method === "HEAD" ? null : object.body, {
-    status: 200,
-    headers,
-  });
+  const headers = blobBaseHeaders(object, tokenExpMs, object.size);
+  return new Response(object.body, { status: 200, headers });
 }
 
 // --- Worker entrypoint ---

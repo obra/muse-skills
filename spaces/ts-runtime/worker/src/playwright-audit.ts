@@ -133,6 +133,7 @@ import {
 import type { Browser, Page } from "playwright";
 
 import {
+  controlDigest,
   navTargets,
   openNavTarget,
   readReplacements,
@@ -3604,7 +3605,7 @@ async function captureBlueprintViewport(
     const label = `${viewport.width}x${viewport.height}`;
     await openFirstScreen(page, args.url);
     const targets = await navTargets(page, replacements);
-    const home = blueprintRoute(routes, { index: null, key: "", name: "home" });
+    const home = blueprintRoute(routes, { key: "", name: "home" });
     await shootBlueprintRoute(page, args.outputDir, home, label, replacements);
     for (const target of mobile ? targets.filter(({ key }) => routes.has(key)) : targets) {
       if (performance.now() >= deadline) break;
@@ -3703,14 +3704,14 @@ function blueprintContextOptions(viewport: { width: number; height: number }) {
 /** The route `key` names (the first screen is `""`), made on first sight. */
 function blueprintRoute(
   routes: Map<string, BlueprintRoute>,
-  { index, key, name }: { index: number | null; key: string; name: string },
+  { key, name }: { key: string; name: string },
 ): BlueprintRoute {
   const known = routes.get(key);
   if (known !== undefined) return known;
   const taken = new Set([...routes.values()].map((route) => route.slug));
   taken.add("home");
   const route: BlueprintRoute = {
-    index,
+    control: controlDigest(key),
     slug: key === "" ? "home" : routeSlug(name, taken),
     shots: [],
     matched: [],
