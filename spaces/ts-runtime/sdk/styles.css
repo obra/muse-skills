@@ -58,12 +58,36 @@ html canvas {
     background: var(--bg, #0c111b);
     color: var(--text, #e5eef9);
   }
+
+  :root:not([data-hatch-host-theme][data-hatch-color-scheme="light"])
+    .recharts-default-tooltip:is(
+      [style*="background-color: rgb(255, 255, 255)"],
+      [style*="background-color: #fff"],
+      [style*="background-color: #ffffff"],
+      [style*="background-color: white"]
+    ) {
+    background-color: var(--surface, #1a1a1a) !important;
+    border-color: var(--border, #2d2d2d) !important;
+    color: var(--text, #f0f0f0) !important;
+  }
 }
 
 :root[data-hatch-host-theme][data-hatch-color-scheme="dark"]
   .hatch-space-root[data-hatch-space-root] {
   background: var(--bg, #0c111b);
   color: var(--text, #e5eef9);
+}
+
+:root[data-hatch-host-theme][data-hatch-color-scheme="dark"]
+  .recharts-default-tooltip:is(
+    [style*="background-color: rgb(255, 255, 255)"],
+    [style*="background-color: #fff"],
+    [style*="background-color: #ffffff"],
+    [style*="background-color: white"]
+  ) {
+  background-color: var(--surface, #1a1a1a) !important;
+  border-color: var(--border, #2d2d2d) !important;
+  color: var(--text, #f0f0f0) !important;
 }
 
 [data-generated-space-root]::-webkit-scrollbar {

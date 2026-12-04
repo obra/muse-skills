@@ -1,11 +1,22 @@
+import {
+  classifyDesktopLayout,
+  evaluateAccessibility,
+  evaluateBrokenImages,
+  evaluateContrast,
+  evaluateMobileLandscape,
+  evaluateRawEmojiGlyphs,
+  evaluateTabletOverflow,
+  evaluateUiQuality,
+} from "./quality-probes";
 import fs from "node:fs";
 import { chmod, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Route } from "playwright";
+import type { Page, Route } from "playwright";
 import { describe, expect, spyOn, test } from "bun:test";
 
 import {
+  assembleQualityProbesTelemetry,
   attachAuditNetworkPolicy,
   buildLaunchOptions,
   CHROME_HARDENING_ARGS,
@@ -15,10 +26,15 @@ import {
   dedupeBrokenAssets,
   findSystemChrome,
   formatConsoleWarning,
+  installPageDiagnostics,
   isAuditRequestAllowed,
   isHighPriorityWarning,
   newExternalRequestLog,
+  parseMobileScale,
   recordExternalRequest,
+  runViewportQualityProbes,
+  type QualityProbeEvaluators,
+  type ViewportQualityTelemetry,
 } from "./playwright-audit";
 
 const DAEMON_ORIGIN = "http://[fd8b:4f84:7d32:99::2]:18792";
@@ -770,4 +786,316 @@ test("local capture confines UDS requests to its audit and fails closed", async 
     await server.stop(true);
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+describe("classifyDesktopLayout", () => {
+  test("flags a narrow centered phone column on desktop", () => {
+    const res = classifyDesktopLayout(1440, 760, 240);
+    expect(res.narrow_column).toBe(true);
+    expect(res.width_utilization).toBe(0.528);
+  });
+
+  test("passes a multi-column desktop workspace", () => {
+    const res = classifyDesktopLayout(1440, 1180, 240);
+    expect(res.narrow_column).toBe(false);
+    expect(res.width_utilization).toBe(0.819);
+  });
+
+  test("ignores blank or minimal pages so empty states do not false-fail", () => {
+    expect(classifyDesktopLayout(1440, 320, 12).narrow_column).toBe(false);
+    expect(classifyDesktopLayout(390, 200, 240).narrow_column).toBe(false);
+  });
+});
+
+describe("observe-only probe window isolation", () => {
+  test("freezes page diagnostics and aborts probe-window requests without contaminating capture sinks", async () => {
+    const handlers = new Map<string, Array<(...args: unknown[]) => void>>();
+    let routeHandler: ((route: Route) => Promise<void>) | null = null;
+    const context = {
+      on: () => {},
+      route: async (_pattern: string, fn: (route: Route) => Promise<void>) => {
+        routeHandler = fn;
+      },
+    };
+    const fakePage = {
+      context: () => context,
+      on: (event: string, fn: (...args: unknown[]) => void) => {
+        const list = handlers.get(event) ?? [];
+        list.push(fn);
+        handlers.set(event, list);
+      },
+    };
+    const emit = (event: string, payload: unknown) => {
+      for (const fn of handlers.get(event) ?? []) fn(payload);
+    };
+
+    const consoleErrors: string[] = [];
+    const failedImages: Array<{ url: string; status: number }> = [];
+    const consoleWarnings: string[] = [];
+    const brokenAssets: Array<{ url: string; status: number; resource_type: string }> = [];
+    const externalFetchFailures = { count: 0, samples: [] as string[] };
+    const blockedRequests: string[] = [];
+    const externalRequests = newExternalRequestLog();
+    let transportFailed = false;
+    let frozen = false;
+
+    installPageDiagnostics(
+      fakePage as unknown as import("playwright").Page,
+      consoleErrors,
+      failedImages,
+      DAEMON_ORIGIN,
+      consoleWarnings,
+      brokenAssets,
+      externalFetchFailures,
+      true,
+      () => frozen,
+    );
+    await attachAuditNetworkPolicy(
+      fakePage as unknown as import("playwright").Page,
+      `${DAEMON_ORIGIN}/spaces/v2/${ROUTE_SLUG}/`,
+      SLUG,
+      ROUTE_SLUG,
+      null,
+      "session-1",
+      blockedRequests,
+      externalRequests,
+      null,
+      () => {
+        transportFailed = true;
+      },
+      () => frozen,
+    );
+
+    emit("console", {
+      type: () => "error",
+      text: () => "Failed to load resource: the server responded with a status of 404 ()",
+      location: () => ({ url: `${DAEMON_ORIGIN}/spaces/v2/${ROUTE_SLUG}/assets/base.svg` }),
+    });
+    expect(consoleErrors).toHaveLength(1);
+
+    frozen = true;
+    emit("console", {
+      type: () => "error",
+      text: () => "Failed to load resource: the server responded with a status of 404 ()",
+      location: () => ({ url: `${DAEMON_ORIGIN}/spaces/v2/${ROUTE_SLUG}/assets/logo-dark.svg` }),
+    });
+    emit("pageerror", new Error("dark resize boom"));
+    emit("response", {
+      request: () => ({ resourceType: () => "image" }),
+      status: () => 404,
+      url: () => `${DAEMON_ORIGIN}/spaces/v2/${ROUTE_SLUG}/assets/logo-dark.svg`,
+    });
+    emit("response", {
+      request: () => ({ resourceType: () => "fetch" }),
+      status: () => 404,
+      url: () => `${DAEMON_ORIGIN}/spaces/v2/${ROUTE_SLUG}/api/landscape`,
+    });
+
+    const aborted: string[] = [];
+    await routeHandler!({
+      request: () => ({
+        url: () => `${DAEMON_ORIGIN}/spaces/v2/${ROUTE_SLUG}/assets/logo-dark.svg`,
+        method: () => "GET",
+        resourceType: () => "image",
+        headers: () => ({}),
+        postData: () => null,
+      }),
+      abort: async (reason?: string) => {
+        aborted.push(reason ?? "");
+      },
+      continue: async () => {
+        throw new Error("probe-window request must not continue");
+      },
+    } as unknown as Route);
+
+    expect(aborted).toEqual(["blockedbyclient"]);
+    expect(consoleErrors).toHaveLength(1);
+    expect(failedImages).toHaveLength(0);
+    expect(brokenAssets).toHaveLength(0);
+    expect(blockedRequests).toHaveLength(0);
+    expect(externalRequests.requests).toHaveLength(0);
+    expect(transportFailed).toBe(false);
+  });
+});
+
+describe("observe-only quality telemetry completeness", () => {
+  const fullDesktop: ViewportQualityTelemetry = {
+    complete: true,
+    timed_out: false,
+    probes_ms: 180,
+    contrast_light_count: 1,
+    contrast_dark_count: 2,
+    unnamed_controls_count: 3,
+    unlabeled_inputs_count: 0,
+    hidden_focus_outline_count: 1,
+    broken_local_images_count: 0,
+    narrow_column: true,
+    width_utilization_pct: 48,
+    wide_inputs_count: 1,
+    raw_emoji_tofu_count: 0,
+    clickable_non_semantic_count: 2,
+    tablet_overflow_px: 12,
+    ui_alignment_leads_count: 1,
+  };
+  const fullMobile: ViewportQualityTelemetry = {
+    complete: true,
+    timed_out: false,
+    probes_ms: 95,
+    mobile_small_text_count: 4,
+    mobile_small_targets_count: 2,
+    landscape_overflow_px: 0,
+    landscape_header_ratio_pct: 18,
+    ui_alignment_leads_count: 3,
+  };
+
+  test("marks complete coverage measured and sums all eight blocking inputs", () => {
+    const telemetry = assembleQualityProbesTelemetry(fullDesktop, fullMobile, true, true);
+    expect(telemetry.probes_measured).toBe(true);
+    expect(telemetry.probes_desktop_complete).toBe(true);
+    expect(telemetry.probes_mobile_complete).toBe(true);
+    expect(telemetry.probes_timed_out).toBe(false);
+    expect(telemetry.probes_surfaced).toBe(false);
+    expect(telemetry.probes_ms).toBe(180);
+    expect(telemetry.blocking_defect_count).toBe(13);
+    expect(telemetry.ui_alignment_leads_count).toBe(4);
+  });
+
+  test("omits desktop counts and blocking total when desktop timed out but mobile succeeded", () => {
+    const timedOutDesktop: ViewportQualityTelemetry = {
+      complete: false,
+      timed_out: true,
+      probes_ms: 1502,
+    };
+    const telemetry = assembleQualityProbesTelemetry(timedOutDesktop, fullMobile, true, true);
+    expect(telemetry.probes_measured).toBe(false);
+    expect(telemetry.probes_desktop_complete).toBe(false);
+    expect(telemetry.probes_mobile_complete).toBe(true);
+    expect(telemetry.probes_timed_out).toBe(true);
+    expect(telemetry.probes_ms).toBe(1502);
+    expect(telemetry.contrast_light_count).toBeUndefined();
+    expect(telemetry.contrast_dark_count).toBeUndefined();
+    expect(telemetry.unnamed_controls_count).toBeUndefined();
+    expect(telemetry.narrow_column).toBeUndefined();
+    expect(telemetry.blocking_defect_count).toBeUndefined();
+    expect(telemetry.ui_alignment_leads_count).toBeUndefined();
+    expect(telemetry.mobile_small_text_count).toBe(4);
+    expect(telemetry.mobile_small_targets_count).toBe(2);
+  });
+
+  test("omits mobile counts and blocking total when mobile is unavailable in full capture", () => {
+    const telemetry = assembleQualityProbesTelemetry(fullDesktop, null, true, false);
+    expect(telemetry.probes_measured).toBe(false);
+    expect(telemetry.probes_desktop_complete).toBe(true);
+    expect(telemetry.probes_mobile_complete).toBe(false);
+    expect(telemetry.probes_timed_out).toBe(false);
+    expect(telemetry.probes_ms).toBe(180);
+    expect(telemetry.contrast_light_count).toBe(1);
+    expect(telemetry.mobile_small_text_count).toBeUndefined();
+    expect(telemetry.mobile_small_targets_count).toBeUndefined();
+    expect(telemetry.landscape_overflow_px).toBeUndefined();
+    expect(telemetry.ui_alignment_leads_count).toBeUndefined();
+    expect(telemetry.blocking_defect_count).toBeUndefined();
+  });
+
+  test("records incomplete status without defect counts when both viewports timed out", () => {
+    const dOut: ViewportQualityTelemetry = { complete: false, timed_out: true, probes_ms: 1500 };
+    const mOut: ViewportQualityTelemetry = { complete: false, timed_out: true, probes_ms: 1505 };
+    const telemetry = assembleQualityProbesTelemetry(dOut, mOut, true, true);
+    expect(telemetry).toEqual({
+      probes_measured: false,
+      probes_desktop_complete: false,
+      probes_mobile_complete: false,
+      probes_timed_out: true,
+      probes_surfaced: false,
+      probes_ms: 1505,
+    });
+  });
+
+  test("probe helpers return null instead of zero/empty on evaluation failure", async () => {
+    const failingPage = {
+      viewportSize: () => ({ width: 1280, height: 800 }),
+      setViewportSize: async () => {
+        throw new Error("resize failed");
+      },
+      evaluate: async () => {
+        throw new Error("eval failed");
+      },
+    } as unknown as Page;
+
+    expect(await evaluateContrast(failingPage)).toBeNull();
+    expect(await evaluateAccessibility(failingPage)).toBeNull();
+    expect(await evaluateUiQuality(failingPage)).toBeNull();
+    expect(await evaluateRawEmojiGlyphs(failingPage)).toBeNull();
+    expect(await evaluateBrokenImages(failingPage)).toBeNull();
+    expect(await evaluateTabletOverflow(failingPage)).toBeNull();
+    expect(await evaluateMobileLandscape(failingPage)).toBeNull();
+  });
+
+  test("runViewportQualityProbes preserves surviving metrics on partial failure and records elapsed time on timeout", async () => {
+    const fakePage = {
+      emulateMedia: async () => {
+        throw new Error("dark emulation failed");
+      },
+      evaluate: async () => {},
+    } as unknown as Page;
+
+    const evaluators: QualityProbeEvaluators = {
+      evaluateUiQuality: async () => [],
+      evaluateMobileErgonomics: async () => null,
+      evaluateMobileLandscape: async () => ({
+        landscape_overflow_px: 0,
+        landscape_header_ratio: 0.1,
+      }),
+      evaluateDesktopLayout: async () => null,
+      evaluateAccessibility: async () => ({
+        unnamed_controls: [],
+        unlabeled_inputs: [],
+        clickable_non_semantic: [],
+        hidden_focus_outline: [],
+      }),
+      evaluateRawEmojiGlyphs: async () => [],
+      evaluateBrokenImages: async () => [],
+      evaluateContrast: async () => [],
+      evaluateTabletOverflow: async () => 0,
+    };
+
+    const mobilePartial = await runViewportQualityProbes(fakePage, true, 500, evaluators);
+    expect(mobilePartial.complete).toBe(false);
+    expect(mobilePartial.timed_out).toBe(false);
+    expect(mobilePartial.mobile_small_text_count).toBeUndefined();
+    expect(mobilePartial.mobile_small_targets_count).toBeUndefined();
+    expect(mobilePartial.landscape_overflow_px).toBe(0);
+    expect(mobilePartial.ui_alignment_leads_count).toBe(0);
+
+    const desktopPartial = await runViewportQualityProbes(fakePage, false, 500, evaluators);
+    expect(desktopPartial.complete).toBe(false);
+    expect(desktopPartial.timed_out).toBe(false);
+    expect(desktopPartial.narrow_column).toBeUndefined();
+    expect(desktopPartial.contrast_dark_count).toBeUndefined();
+    expect(desktopPartial.contrast_light_count).toBe(0);
+    expect(desktopPartial.tablet_overflow_px).toBe(0);
+
+    const slowEvaluators: QualityProbeEvaluators = {
+      ...evaluators,
+      evaluateTabletOverflow: async () =>
+        await new Promise<number>((resolve) => setTimeout(() => resolve(0), 250)),
+    };
+    const timedOut = await runViewportQualityProbes(fakePage, false, 40, slowEvaluators);
+    expect(timedOut.complete).toBe(false);
+    expect(timedOut.timed_out).toBe(true);
+    expect(timedOut.probes_ms).toBeGreaterThanOrEqual(30);
+    expect(timedOut.tablet_overflow_px).toBeUndefined();
+  });
+});
+
+describe("parseMobileScale", () => {
+  test("defaults to 3, accepts 1/2/3, and rejects other values", () => {
+    expect(parseMobileScale(undefined)).toBe(3);
+    expect(parseMobileScale("")).toBe(3);
+    expect(parseMobileScale("1")).toBe(1);
+    expect(parseMobileScale("2")).toBe(2);
+    expect(parseMobileScale("3")).toBe(3);
+    expect(() => parseMobileScale("4")).toThrow();
+    expect(() => parseMobileScale("0")).toThrow();
+  });
 });

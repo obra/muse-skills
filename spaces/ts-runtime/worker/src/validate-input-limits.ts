@@ -11,8 +11,7 @@ import { join } from "node:path";
 import type * as TS from "typescript";
 import { describeRequest, type FieldProps } from "../../sdk/src/client/field-props";
 
-/** First `platformVersion` whose Spaces must read input limits from the request schema. */
-export const SCHEMA_INPUT_LIMITS_VERSION = 29;
+export { SCHEMA_INPUT_LIMITS_VERSION } from "../../sdk/src/input-limits-version";
 
 const MAX_REPORTED = 5;
 const LIMIT_ATTRIBUTES = ["maxLength", "minLength", "min", "max"] as const;

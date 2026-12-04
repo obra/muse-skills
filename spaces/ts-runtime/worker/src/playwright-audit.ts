@@ -166,6 +166,19 @@ import {
   type SettleResult,
   type UnreachableControl,
 } from "./probe-ui-observe";
+import {
+  type ContrastIssue,
+  evaluateAccessibility,
+  evaluateBrokenImages,
+  evaluateContrast,
+  evaluateDesktopLayout,
+  evaluateMobileErgonomics,
+  evaluateMobileLandscape,
+  evaluateRawEmojiGlyphs,
+  evaluateTabletOverflow,
+  evaluateUiQuality,
+  withProbeTimeout,
+} from "./quality-probes";
 
 
 const PLAYWRIGHT_DIRNAME = "playwright";
@@ -361,6 +374,7 @@ interface CliArgs {
   url: string;
   skipInstall: boolean;
   captureMode: CaptureMode;
+  mobileScale: number;
   // Target views to capture after desktop and mobile (`--targets`); [] for a
   // Space with only the default targets.
   targetViews: TargetViewSpec[];
@@ -404,6 +418,7 @@ interface CliArgs {
   // Preview/inspection captures run the ledger observe-and-forward so share
   // cards and thumbnails keep rendering external assets exactly as at base.
   egressLockdown: boolean;
+  observeQualityProbes: boolean;
 }
 
 interface BrokenImage {
@@ -701,6 +716,386 @@ export interface ColorSchemeRecord {
   dark_frame: boolean;
 }
 
+export interface QualityProbesTelemetry {
+  probes_measured: boolean;
+  probes_desktop_complete: boolean;
+  probes_mobile_complete: boolean;
+  probes_timed_out: boolean;
+  probes_surfaced: boolean;
+  probes_ms: number;
+  contrast_light_count?: number;
+  contrast_dark_count?: number;
+  mobile_small_text_count?: number;
+  mobile_small_targets_count?: number;
+  unnamed_controls_count?: number;
+  unlabeled_inputs_count?: number;
+  hidden_focus_outline_count?: number;
+  broken_local_images_count?: number;
+  narrow_column?: boolean;
+  width_utilization_pct?: number;
+  wide_inputs_count?: number;
+  raw_emoji_tofu_count?: number;
+  clickable_non_semantic_count?: number;
+  tablet_overflow_px?: number;
+  landscape_overflow_px?: number;
+  landscape_header_ratio_pct?: number;
+  ui_alignment_leads_count?: number;
+  blocking_defect_count?: number;
+}
+
+export interface ViewportQualityTelemetry {
+  complete: boolean;
+  timed_out: boolean;
+  probes_ms: number;
+  contrast_light_count?: number;
+  contrast_dark_count?: number;
+  mobile_small_text_count?: number;
+  mobile_small_targets_count?: number;
+  unnamed_controls_count?: number;
+  unlabeled_inputs_count?: number;
+  hidden_focus_outline_count?: number;
+  broken_local_images_count?: number;
+  narrow_column?: boolean;
+  width_utilization_pct?: number;
+  wide_inputs_count?: number;
+  raw_emoji_tofu_count?: number;
+  clickable_non_semantic_count?: number;
+  tablet_overflow_px?: number;
+  landscape_overflow_px?: number;
+  landscape_header_ratio_pct?: number;
+  ui_alignment_leads_count?: number;
+}
+
+const OBSERVE_QUALITY_PROBES_BUDGET_MS = 1_500;
+
+export interface QualityProbeEvaluators {
+  evaluateUiQuality: typeof evaluateUiQuality;
+  evaluateMobileErgonomics: typeof evaluateMobileErgonomics;
+  evaluateMobileLandscape: typeof evaluateMobileLandscape;
+  evaluateDesktopLayout: typeof evaluateDesktopLayout;
+  evaluateAccessibility: typeof evaluateAccessibility;
+  evaluateRawEmojiGlyphs: typeof evaluateRawEmojiGlyphs;
+  evaluateBrokenImages: typeof evaluateBrokenImages;
+  evaluateContrast: typeof evaluateContrast;
+  evaluateTabletOverflow: typeof evaluateTabletOverflow;
+}
+
+const DEFAULT_QUALITY_PROBE_EVALUATORS: QualityProbeEvaluators = {
+  evaluateUiQuality,
+  evaluateMobileErgonomics,
+  evaluateMobileLandscape,
+  evaluateDesktopLayout,
+  evaluateAccessibility,
+  evaluateRawEmojiGlyphs,
+  evaluateBrokenImages,
+  evaluateContrast,
+  evaluateTabletOverflow,
+};
+
+export async function runViewportQualityProbes(
+  page: Page,
+  isMobile: boolean,
+  budgetMs: number = OBSERVE_QUALITY_PROBES_BUDGET_MS,
+  evaluators: QualityProbeEvaluators = DEFAULT_QUALITY_PROBE_EVALUATORS,
+): Promise<ViewportQualityTelemetry> {
+  const startedAt = performance.now();
+  const deadline = startedAt + budgetMs;
+  let budgetExpired = false;
+  const remainingMs = (): number => Math.max(0, Math.floor(deadline - performance.now()));
+  const partial: ViewportQualityTelemetry = {
+    complete: false,
+    timed_out: false,
+    probes_ms: 0,
+  };
+  const run = async (): Promise<ViewportQualityTelemetry> => {
+    if (isMobile) {
+      const readBudget = remainingMs();
+      if (budgetExpired || readBudget <= 0) {
+        return {
+          ...partial,
+          complete: false,
+          timed_out: true,
+          probes_ms: performance.now() - startedAt,
+        };
+      }
+      const [uiLeads, mobileErg] = await Promise.all([
+        evaluators.evaluateUiQuality(page, readBudget).catch(() => null),
+        evaluators.evaluateMobileErgonomics(page, readBudget).catch(() => null),
+      ]);
+      if (uiLeads !== null) {
+        partial.ui_alignment_leads_count = uiLeads.length;
+      }
+      if (mobileErg !== null) {
+        partial.mobile_small_text_count = mobileErg.small_text.length;
+        partial.mobile_small_targets_count = mobileErg.small_targets.length;
+      }
+      let landscape: { landscape_overflow_px: number; landscape_header_ratio: number } | null =
+        null;
+      const landscapeBudget = remainingMs();
+      if (!budgetExpired && landscapeBudget > 0) {
+        landscape = await evaluators
+          .evaluateMobileLandscape(page, landscapeBudget)
+          .catch(() => null);
+        if (landscape !== null) {
+          partial.landscape_overflow_px = landscape.landscape_overflow_px;
+          partial.landscape_header_ratio_pct = Math.round(landscape.landscape_header_ratio * 100);
+        }
+      }
+      const allSucceeded = uiLeads !== null && mobileErg !== null && landscape !== null;
+      const timedOut = budgetExpired || remainingMs() <= 0;
+      return {
+        ...partial,
+        complete: !budgetExpired && allSucceeded,
+        timed_out: !allSucceeded && timedOut,
+        probes_ms: performance.now() - startedAt,
+      };
+    }
+
+    const readBudget = remainingMs();
+    if (budgetExpired || readBudget <= 0) {
+      return {
+        ...partial,
+        complete: false,
+        timed_out: true,
+        probes_ms: performance.now() - startedAt,
+      };
+    }
+    const [uiLeads, desktopLayout, a11y, rawEmojis, brokenLocalImgs, lightContrast] =
+      await Promise.all([
+        evaluators.evaluateUiQuality(page, readBudget).catch(() => null),
+        evaluators.evaluateDesktopLayout(page, readBudget).catch(() => null),
+        evaluators.evaluateAccessibility(page, readBudget).catch(() => null),
+        evaluators.evaluateRawEmojiGlyphs(page, readBudget).catch(() => null),
+        evaluators.evaluateBrokenImages(page, readBudget).catch(() => null),
+        evaluators.evaluateContrast(page, readBudget).catch(() => null),
+      ]);
+    if (uiLeads !== null) {
+      partial.ui_alignment_leads_count = uiLeads.length;
+    }
+    if (desktopLayout !== null) {
+      partial.narrow_column = desktopLayout.narrow_column;
+      partial.width_utilization_pct = Math.round(desktopLayout.width_utilization * 100);
+      partial.wide_inputs_count = desktopLayout.wide_inputs.length;
+    }
+    if (a11y !== null) {
+      partial.unnamed_controls_count = a11y.unnamed_controls.length;
+      partial.unlabeled_inputs_count = a11y.unlabeled_inputs.length;
+      partial.hidden_focus_outline_count = a11y.hidden_focus_outline.length;
+      partial.clickable_non_semantic_count = a11y.clickable_non_semantic.length;
+    }
+    if (rawEmojis !== null) {
+      partial.raw_emoji_tofu_count = rawEmojis.length;
+    }
+    if (brokenLocalImgs !== null) {
+      partial.broken_local_images_count = brokenLocalImgs.length;
+    }
+    if (lightContrast !== null) {
+      partial.contrast_light_count = lightContrast.length;
+    }
+
+    let darkContrast: ContrastIssue[] | null = null;
+    const darkBudget = remainingMs();
+    if (!budgetExpired && darkBudget > 0) {
+      try {
+        await withProbeTimeout(
+          page.emulateMedia({ colorScheme: "dark" }),
+          "dark media emulation",
+          darkBudget,
+        );
+        const rafBudget = remainingMs();
+        if (!budgetExpired && rafBudget > 0) {
+          await withProbeTimeout(
+            page.evaluate(
+              () =>
+                new Promise<void>((resolve) =>
+                  requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+                ),
+            ),
+            "dark contrast frame flush",
+            rafBudget,
+          );
+        }
+        const evalBudget = remainingMs();
+        if (!budgetExpired && evalBudget > 0) {
+          darkContrast = await evaluators
+            .evaluateContrast(page, evalBudget)
+            .catch(() => null);
+          if (darkContrast !== null) {
+            partial.contrast_dark_count = darkContrast.length;
+          }
+        }
+      } catch {
+        darkContrast = null;
+      } finally {
+        const restoreBudget = Math.min(250, remainingMs());
+        if (!budgetExpired && restoreBudget > 0) {
+          await withProbeTimeout(
+            page.emulateMedia({ colorScheme: null }),
+            "dark media restore",
+            restoreBudget,
+          ).catch(() => {});
+        }
+      }
+    }
+
+    let tabletOverflowPx: number | null = null;
+    const tabletBudget = remainingMs();
+    if (!budgetExpired && tabletBudget > 0) {
+      tabletOverflowPx = await evaluators
+        .evaluateTabletOverflow(page, tabletBudget)
+        .catch(() => null);
+      if (tabletOverflowPx !== null) {
+        partial.tablet_overflow_px = tabletOverflowPx;
+      }
+    }
+
+    const allSucceeded =
+      uiLeads !== null &&
+      desktopLayout !== null &&
+      a11y !== null &&
+      rawEmojis !== null &&
+      brokenLocalImgs !== null &&
+      lightContrast !== null &&
+      darkContrast !== null &&
+      tabletOverflowPx !== null;
+    const timedOut = budgetExpired || remainingMs() <= 0;
+    return {
+      ...partial,
+      complete: !budgetExpired && allSucceeded,
+      timed_out: !allSucceeded && timedOut,
+      probes_ms: performance.now() - startedAt,
+    };
+  };
+
+  let budgetTimer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    const probePromise = run().catch(() => ({
+      ...partial,
+      complete: false,
+      timed_out: budgetExpired,
+      probes_ms: performance.now() - startedAt,
+    }));
+    const budgetPromise = new Promise<ViewportQualityTelemetry>((resolve) => {
+      budgetTimer = setTimeout(() => {
+        budgetExpired = true;
+        resolve({
+          ...partial,
+          complete: false,
+          timed_out: true,
+          probes_ms: performance.now() - startedAt,
+        });
+      }, budgetMs);
+      (budgetTimer as unknown as { unref?: () => void }).unref?.();
+    });
+    return await Promise.race([probePromise, budgetPromise]);
+  } finally {
+    if (budgetTimer !== null) clearTimeout(budgetTimer);
+  }
+}
+
+export function assembleQualityProbesTelemetry(
+  desktopQuality: ViewportQualityTelemetry | null,
+  mobileQuality: ViewportQualityTelemetry | null,
+  mobileInScope: boolean,
+  probesRanConcurrently: boolean,
+): QualityProbesTelemetry {
+  const dq = desktopQuality;
+  const mq = mobileInScope ? mobileQuality : null;
+  const desktopComplete = dq?.complete === true;
+  const mobileComplete = mobileInScope && mq?.complete === true;
+  const probesMeasured = desktopComplete && (!mobileInScope || mobileComplete);
+  const probesTimedOut = dq?.timed_out === true || mq?.timed_out === true;
+  const probesMs = Math.round(
+    probesRanConcurrently
+      ? Math.max(dq?.probes_ms ?? 0, mq?.probes_ms ?? 0)
+      : (dq?.probes_ms ?? 0) + (mq?.probes_ms ?? 0),
+  );
+  const telemetry: QualityProbesTelemetry = {
+    probes_measured: probesMeasured,
+    probes_desktop_complete: desktopComplete,
+    probes_mobile_complete: mobileComplete,
+    probes_timed_out: probesTimedOut,
+    probes_surfaced: false,
+    probes_ms: probesMs,
+  };
+  if (dq?.contrast_light_count !== undefined) {
+    telemetry.contrast_light_count = dq.contrast_light_count;
+  }
+  if (dq?.contrast_dark_count !== undefined) {
+    telemetry.contrast_dark_count = dq.contrast_dark_count;
+  }
+  if (mq?.mobile_small_text_count !== undefined) {
+    telemetry.mobile_small_text_count = mq.mobile_small_text_count;
+  }
+  if (mq?.mobile_small_targets_count !== undefined) {
+    telemetry.mobile_small_targets_count = mq.mobile_small_targets_count;
+  }
+  if (dq?.unnamed_controls_count !== undefined) {
+    telemetry.unnamed_controls_count = dq.unnamed_controls_count;
+  }
+  if (dq?.unlabeled_inputs_count !== undefined) {
+    telemetry.unlabeled_inputs_count = dq.unlabeled_inputs_count;
+  }
+  if (dq?.hidden_focus_outline_count !== undefined) {
+    telemetry.hidden_focus_outline_count = dq.hidden_focus_outline_count;
+  }
+  if (dq?.broken_local_images_count !== undefined) {
+    telemetry.broken_local_images_count = dq.broken_local_images_count;
+  }
+  if (dq?.narrow_column !== undefined) {
+    telemetry.narrow_column = dq.narrow_column;
+  }
+  if (dq?.width_utilization_pct !== undefined) {
+    telemetry.width_utilization_pct = dq.width_utilization_pct;
+  }
+  if (dq?.wide_inputs_count !== undefined) {
+    telemetry.wide_inputs_count = dq.wide_inputs_count;
+  }
+  if (dq?.raw_emoji_tofu_count !== undefined) {
+    telemetry.raw_emoji_tofu_count = dq.raw_emoji_tofu_count;
+  }
+  if (dq?.clickable_non_semantic_count !== undefined) {
+    telemetry.clickable_non_semantic_count = dq.clickable_non_semantic_count;
+  }
+  if (dq?.tablet_overflow_px !== undefined) {
+    telemetry.tablet_overflow_px = dq.tablet_overflow_px;
+  }
+  if (mq?.landscape_overflow_px !== undefined) {
+    telemetry.landscape_overflow_px = mq.landscape_overflow_px;
+  }
+  if (mq?.landscape_header_ratio_pct !== undefined) {
+    telemetry.landscape_header_ratio_pct = mq.landscape_header_ratio_pct;
+  }
+  if (
+    dq?.ui_alignment_leads_count !== undefined &&
+    (!mobileInScope || mq?.ui_alignment_leads_count !== undefined)
+  ) {
+    telemetry.ui_alignment_leads_count =
+      dq.ui_alignment_leads_count + (mq?.ui_alignment_leads_count ?? 0);
+  }
+  if (
+    telemetry.contrast_light_count !== undefined &&
+    telemetry.contrast_dark_count !== undefined &&
+    telemetry.mobile_small_text_count !== undefined &&
+    telemetry.mobile_small_targets_count !== undefined &&
+    telemetry.unnamed_controls_count !== undefined &&
+    telemetry.unlabeled_inputs_count !== undefined &&
+    telemetry.hidden_focus_outline_count !== undefined &&
+    telemetry.broken_local_images_count !== undefined
+  ) {
+    telemetry.blocking_defect_count =
+      telemetry.contrast_light_count +
+      telemetry.contrast_dark_count +
+      telemetry.mobile_small_text_count +
+      telemetry.mobile_small_targets_count +
+      telemetry.unnamed_controls_count +
+      telemetry.unlabeled_inputs_count +
+      telemetry.hidden_focus_outline_count +
+      telemetry.broken_local_images_count;
+  }
+  return telemetry;
+}
+
 interface AuditReport {
   ok: boolean;
   url: string;
@@ -849,6 +1244,7 @@ interface AuditReport {
   // It is zero because local capture does not mint a notary token.
   browser_launches?: number;
   audit_path?: string;
+  quality_probes_telemetry?: QualityProbesTelemetry;
   // Structured per-fix decision record for validation (which flags were on,
   // which path ran, retries taken, fallbacks triggered). Additive; consumers
   // tolerate absence. Mirrors the [spaces-audit] stderr lines.
@@ -1312,14 +1708,37 @@ async function extractDocumentText(
       }
       if (tag === "TR") {
         flush();
-        const cells = Array.from(el.children).map((cell) => compact(cell.textContent));
+        const collectCellText = (cellNode: Node, parts: string[]) => {
+          if (cellNode.nodeType === Node.TEXT_NODE) {
+            parts.push(cellNode.nodeValue || "");
+            return;
+          }
+          if (cellNode.nodeType !== Node.ELEMENT_NODE) return;
+          const cellEl = cellNode as HTMLElement;
+          if (SKIP.has(cellEl.tagName)) return;
+          for (const child of Array.from(cellEl.childNodes)) {
+            collectCellText(child, parts);
+          }
+        };
+        const cells = Array.from(el.children).map((cell) => {
+          const parts: string[] = [];
+          collectCellText(cell, parts);
+          return compact(parts.join(""));
+        });
         emit(cells.join(" | "), hiddenHere);
         return;
       }
       if (tag === "A") {
         for (const child of Array.from(el.childNodes)) walk(child, hiddenHere);
-        const href = el.getAttribute("href") || "";
-        if (href && !href.startsWith("#") && !href.toLowerCase().startsWith("javascript:")) {
+        const href = (el.getAttribute("href") || "").trim();
+        const lowerHref = href.toLowerCase();
+        if (
+          href &&
+          !href.startsWith("#") &&
+          !lowerHref.startsWith("javascript:") &&
+          !lowerHref.startsWith("data:") &&
+          !lowerHref.startsWith("blob:")
+        ) {
           inline.push(` (→ ${href})`);
         }
         return;
@@ -1444,6 +1863,7 @@ function parseArgs(argv: string[]): CliArgs {
   const args = new Map<string, string>();
   let skipInstall = false;
   let egressLockdown = false;
+  let observeQualityProbes = false;
   for (const raw of argv) {
     if (raw === "--skip-install") {
       skipInstall = true;
@@ -1451,6 +1871,10 @@ function parseArgs(argv: string[]): CliArgs {
     }
     if (raw === "--egress-lockdown") {
       egressLockdown = true;
+      continue;
+    }
+    if (raw === "--quality-probes-observe") {
+      observeQualityProbes = true;
       continue;
     }
     const eq = raw.indexOf("=");
@@ -1488,6 +1912,7 @@ function parseArgs(argv: string[]): CliArgs {
   const proxyAuthUsername =
     proxyAuthUserRaw && proxyAuthUserRaw.length > 0 ? proxyAuthUserRaw : null;
   const captureMode = parseCaptureMode(args.get("capture"));
+  const mobileScale = parseMobileScale(args.get("mobile-scale"));
   const targets = (args.get("targets") ?? "")
     .split(",")
     .map((target) => target.trim())
@@ -1502,6 +1927,7 @@ function parseArgs(argv: string[]): CliArgs {
     url,
     skipInstall,
     captureMode,
+    mobileScale,
     targetViews,
     notaryToken: null,
     auditSessionId,
@@ -1510,6 +1936,7 @@ function parseArgs(argv: string[]): CliArgs {
     proxyAuthUsername,
     transport: null,
     egressLockdown,
+    observeQualityProbes,
   };
 }
 
@@ -1527,6 +1954,18 @@ function parseCaptureMode(rawValue: string | undefined): CaptureMode {
   throw new Error(
     `playwright-audit: --capture must be ${CAPTURE_MODE_FULL}, ${CAPTURE_MODE_DESKTOP_ONLY} or ${CAPTURE_MODE_BLUEPRINT}`,
   );
+}
+
+export function parseMobileScale(rawValue: string | undefined): number {
+  const raw = rawValue?.trim();
+  if (!raw) {
+    return 3;
+  }
+  const parsed = Number(raw);
+  if (parsed === 1 || parsed === 2 || parsed === 3) {
+    return parsed;
+  }
+  throw new Error("playwright-audit: --mobile-scale must be 1, 2, or 3");
 }
 
 export interface AuditStdinTokens {
@@ -2089,12 +2528,15 @@ export function installPageDiagnostics(
   // actually refusing them; in observe-mode captures (preview/inspection) an
   // external failure is a real page defect and stays in console_errors.
   egressLockdown = false,
+  isFrozen?: () => boolean,
 ): void {
   page.on("pageerror", (err) => {
+    if (isFrozen?.()) return;
     if (consoleErrors.length >= MAX_LOGGED_CONSOLE_ERRORS) return;
     consoleErrors.push(`pageerror: ${err.message}`);
   });
   page.on("console", (msg) => {
+    if (isFrozen?.()) return;
     const type = msg.type();
     const locationUrl = msg.location().url;
     if (type === "error") {
@@ -2129,6 +2571,7 @@ export function installPageDiagnostics(
   // (stylesheet/script/font/…) that 4xx/5xx are broken local references that
   // render the page blank or unstyled and never appear in the <img> scan.
   page.on("response", (response) => {
+    if (isFrozen?.()) return;
     try {
       const resourceType = response.request().resourceType();
       const status = response.status();
@@ -2188,6 +2631,7 @@ export async function attachAuditNetworkPolicy(
   externalRequests: ExternalRequestLog,
   sandboxApiSocket: string | null = null,
   onTransportFailure?: () => void,
+  isProbeWindowActive?: () => boolean,
 ): Promise<string> {
   const daemonOrigin = new URL(url).origin;
   const daemonHost = new URL(url).host;
@@ -2256,6 +2700,10 @@ export async function attachAuditNetworkPolicy(
     }
   });
   await context.route("**/*", async (route) => {
+    if (isProbeWindowActive?.()) {
+      await route.abort("blockedbyclient").catch(() => {});
+      return;
+    }
     const req = route.request();
     const reqUrl = req.url();
     const requestOrigin = safeOrigin(reqUrl);
@@ -2803,6 +3251,8 @@ async function captureViewport(
   // context; when null, launch a dedicated browser for this pass (legacy path).
   sharedBrowser: Browser | null = null,
   sandboxApiSocket: string | null = null,
+  observeQualityProbes: boolean = false,
+  mobileScale = 3,
 ): Promise<{
   screenshot_path: string | null;
   images: ImageStats;
@@ -2834,6 +3284,7 @@ async function captureViewport(
   // Phase-0 telemetry: cold Chromium launch time for this pass (ms). 0 when a
   // shared browser is reused (the launch cost is attributed once in runAudit).
   launch_ms: number;
+  quality_telemetry: ViewportQualityTelemetry | null;
 }> {
   let browser: Browser;
   let ownsBrowser = false;
@@ -2852,7 +3303,7 @@ async function captureViewport(
   try {
     const context = await browser.newContext({
       viewport,
-      deviceScaleFactor: isMobile ? 3 : 1,
+      deviceScaleFactor: isMobile ? mobileScale : 1,
       hasTouch: isMobile,
       isMobile,
       serviceWorkers: "block",
@@ -2873,6 +3324,8 @@ async function captureViewport(
     const page = await context.newPage();
     const daemonOrigin = new URL(url).origin;
     const failedImageResponses: FailedImageRequest[] = [];
+    let probeWindowActive = false;
+    const isProbeWindowActive = () => probeWindowActive;
     installPageDiagnostics(
       page,
       consoleErrors,
@@ -2882,6 +3335,7 @@ async function captureViewport(
       brokenAssets,
       externalFetchFailures,
       egressLockdown,
+      isProbeWindowActive,
     );
     await attachAuditNetworkPolicy(
       page,
@@ -2894,8 +3348,11 @@ async function captureViewport(
       externalRequests,
       sandboxApiSocket,
       () => {
-        captureTransportFailed = true;
+        if (!probeWindowActive) {
+          captureTransportFailed = true;
+        }
       },
+      isProbeWindowActive,
     );
     let priorAttemptTransportFailed = false;
     const navigation = await navigateForCapture(page, url, () => {
@@ -3029,6 +3486,12 @@ async function captureViewport(
       blocked_affordances = await detectBlockedAffordances(page);
     }
 
+    let quality_telemetry: ViewportQualityTelemetry | null = null;
+    if (observeQualityProbes && !captureTransportFailed) {
+      probeWindowActive = true;
+      quality_telemetry = await runViewportQualityProbes(page, isMobile);
+    }
+
     if (captureTransportFailed) {
       throw new AuditNavigationError(null, "capture_transport");
     }
@@ -3050,6 +3513,7 @@ async function captureViewport(
       readiness,
       color_scheme,
       launch_ms,
+      quality_telemetry,
     };
   } catch (error) {
     if (captureTransportFailed) {
@@ -3270,7 +3734,10 @@ async function runAudit(args: CliArgs): Promise<AuditReport> {
     // guarded closure so they can run serially (default) or concurrently (Fix 2).
     // The merge is explicit: desktop owns images/text/nav_status,
     // mobile owns mobile_layout — mobile's nav_status is intentionally ignored.
+    let desktopQuality: ViewportQualityTelemetry | null = null;
+    let mobileQuality: ViewportQualityTelemetry | null = null;
     const runDesktop = async (): Promise<boolean> => {
+      desktopQuality = null;
       const desktopStartedAt = performance.now();
       try {
         const desktop = await captureViewport(
@@ -3297,7 +3764,9 @@ async function runAudit(args: CliArgs): Promise<AuditReport> {
           args.egressLockdown,
           liveShared(),
           args.sandboxApiSocket ?? null,
+          args.observeQualityProbes,
         );
+        desktopQuality = desktop.quality_telemetry;
         report.viewports.desktop.screenshot_path = desktop.screenshot_path;
         report.viewports.desktop.fullpage_screenshot_path =
           desktop.fullpage_screenshot_path;
@@ -3336,6 +3805,7 @@ async function runAudit(args: CliArgs): Promise<AuditReport> {
     };
     const runMobile = async (): Promise<boolean> => {
       if (args.captureMode === CAPTURE_MODE_DESKTOP_ONLY) return true;
+      mobileQuality = null;
       const mobileStartedAt = performance.now();
       try {
         const mobile = await captureViewport(
@@ -3362,7 +3832,10 @@ async function runAudit(args: CliArgs): Promise<AuditReport> {
           args.egressLockdown,
           liveShared(),
           args.sandboxApiSocket ?? null,
+          args.observeQualityProbes,
+          args.mobileScale,
         );
+        mobileQuality = mobile.quality_telemetry;
         report.viewports.mobile.screenshot_path = mobile.screenshot_path;
         report.mobile_layout = mobile.mobile_layout;
         report.horizontal_scrollers = mobile.horizontal_scrollers;
@@ -3423,6 +3896,14 @@ async function runAudit(args: CliArgs): Promise<AuditReport> {
     } else {
       await runDesktop();
       await runMobile();
+    }
+    if (report.ok && args.observeQualityProbes) {
+      report.quality_probes_telemetry = assembleQualityProbesTelemetry(
+        desktopQuality,
+        mobileQuality,
+        args.captureMode !== CAPTURE_MODE_DESKTOP_ONLY,
+        concurrentViewportsRan && !concurrentDesktopRetried && !concurrentMobileRetried,
+      );
     }
     // Target views read the page the desktop pass proved loads; after a failed
     // desktop pass they would only repeat its error.

@@ -60,8 +60,8 @@ mkdirSync(DIST, {recursive: true});
 // @meta/maps resolves from Metaccio; see .npmrc and bunfig.toml, which both
 // scope only @meta so jarvis's other JS deps keep resolving from public npm.
 // --frozen-lockfile: the bundle build is meant to be reproducible across
-// builder architectures, and @meta/maps is a caret range, so an install
-// free to re-resolve could ship a version the lockfile never recorded.
+// builder architectures, and @meta/maps pulls maplibre-gl by caret range, so
+// an install free to re-resolve could ship a version the lockfile never recorded.
 run(bun, ['install', '--frozen-lockfile']);
 
 // esbuild rather than `bun build`: the barrel emits a stylesheet alongside the

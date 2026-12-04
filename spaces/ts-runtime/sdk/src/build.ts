@@ -13,13 +13,41 @@
 // `platformVersion` (or the one an upgrading edit adopts) is compiled in as
 // `__HATCH_SPACE_PLATFORM_VERSION__`.
 
-import { cp, readFile, rm } from "node:fs/promises";
+import { cp, readFile, rm, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
+import type { BunPlugin } from "bun";
 import tailwindPlugin from "bun-plugin-tailwind";
+import { SCHEMA_INPUT_LIMITS_VERSION } from "./input-limits-version";
 
 const ENTRY = "./client/index.html";
 const OUTDIR = "./client/dist";
 const PDFJS_ASSET_ROOT = "./assets/pdfjs/";
+const PLAIN_FIELDS_IMPORT = "hatch-plain-fields-import";
+
+const sdkModule = (file: string) => JSON.stringify(join(import.meta.dir, file));
+
+// When a client imports `actionFields` without `with { type: "macro" }`, the
+// page gets the function instead of its result and renders blank, because the
+// function reads `server/src/actions.ts` from disk.
+// This plugin gives that import the macro's result, so both forms build the
+// same page. Bun does not pass macro imports to plugins, so the macro form is
+// untouched. If the actions cannot be read, the import builds as it did before.
+const plainFieldsImport: BunPlugin = {
+  name: PLAIN_FIELDS_IMPORT,
+  setup(build) {
+    build.onResolve({ filter: /^@hatch\/space-sdk\/fields$/ }, ({ path }) => ({
+      path,
+      namespace: PLAIN_FIELDS_IMPORT,
+    }));
+    build.onLoad({ filter: /.*/, namespace: PLAIN_FIELDS_IMPORT }, () => ({
+      contents: `import { actionFieldsOrNull } from ${sdkModule("fields-plain-import.js")} with { type: "macro" };
+import { actionFields as reader } from ${sdkModule("fields.js")};
+export * from ${sdkModule("fields.js")};
+export const actionFields = () => actionFieldsOrNull() ?? reader();`,
+      loader: "js",
+    }));
+  },
+};
 
 export interface BuildClientOptions {
   // Reserved for future per-web-artifact build customization. No fields are
@@ -63,11 +91,18 @@ export async function buildClient(_options: BuildClientOptions = {}): Promise<vo
   // An edit adopting managed upgrades ships this bundle before the platform writes the new
   // version to space.json, so the build driver passes the version being adopted.
   const adopted = Number(process.env.HATCH_SPACE_CLIENT_PLATFORM_VERSION);
-  const platformVersion = Number.isInteger(adopted) && adopted > 0
-    ? adopted
-    : await readFile("./space.json", "utf8")
-        .then((text) => (JSON.parse(text) as { platformVersion?: unknown }).platformVersion)
-        .catch(() => undefined);
+  const declared = await readFile("./space.json", "utf8")
+    .then((text) => (JSON.parse(text) as { platformVersion?: unknown }).platformVersion)
+    .catch(() => undefined);
+  const platformVersion = Number.isInteger(adopted) && adopted > 0 ? adopted : declared;
+  // The plugin loads the Space's `server/src/actions.ts` during this build.
+  // Turn it on only where client validation has already loaded that file:
+  // `space.json` at this version or above, and a `client/src` directory.
+  // Everywhere else a plain import builds exactly as it did before.
+  const actionsLoaded =
+    typeof declared === "number" &&
+    declared >= SCHEMA_INPUT_LIMITS_VERSION &&
+    (await stat("./client/src").then((entry) => entry.isDirectory(), () => false));
 
   const result = await Bun.build({
     entrypoints: [ENTRY],
@@ -82,7 +117,7 @@ export async function buildClient(_options: BuildClientOptions = {}): Promise<vo
       chunk: "assets/[name]-[hash].[ext]",
       entry: "[name].[ext]",
     },
-    plugins: [tailwindPlugin],
+    plugins: actionsLoaded ? [plainFieldsImport, tailwindPlugin] : [tailwindPlugin],
   });
 
   if (!result.success) {

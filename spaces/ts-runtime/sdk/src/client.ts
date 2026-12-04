@@ -153,6 +153,17 @@ export function actionRetryDelay(failureCount: number, error: unknown): number {
  */
 export const spaceQueryClient = new QueryClient({
   mutationCache: new MutationCache({
+    onSuccess: (_data, _variables, _context, mutation) => {
+      if (mutation.meta?.skipAutoInvalidate === true) {
+        return;
+      }
+      if (mutation.options.onSuccess === undefined && mutation.options.onSettled === undefined) {
+        recordLocalInvalidation("all");
+        void rawInvalidateQueries();
+      } else {
+        void rawInvalidateQueries({ refetchType: "none" });
+      }
+    },
     onError: (error, _variables, _context, mutation) => {
       if (READABLE_FAILURES && mutation.options.onError === undefined && mutation.options.onSettled === undefined) {
         showFailureNotice(error);
@@ -167,6 +178,36 @@ export const spaceQueryClient = new QueryClient({
       refetchOnWindowFocus: false,
     },
   },
+});
+
+// Evict inactive invalidated queries only after the mutation's "updated"
+// success event, which fires after options.onSuccess, options.onSettled, and
+// per-call mutate() observer callbacks have finished patching cached data.
+spaceQueryClient.getMutationCache().subscribe((event) => {
+  if (
+    event.type === "updated" &&
+    event.action.type === "success" &&
+    event.mutation.meta?.skipAutoInvalidate !== true
+  ) {
+    spaceQueryClient.removeQueries({
+      type: "inactive",
+      predicate: (query) => query.state.isInvalidated,
+    });
+  }
+});
+
+// Evict an invalidated query once its last observer detaches (for example when
+// switching tabs, boards, or records after saving) so returning to that view
+// waits for fresh server data instead of synchronously hydrating pre-save cache
+// into one-shot useState/useRef state.
+spaceQueryClient.getQueryCache().subscribe((event) => {
+  if (
+    event.type === "observerRemoved" &&
+    event.query.getObserversCount() === 0 &&
+    event.query.state.isInvalidated
+  ) {
+    spaceQueryClient.getQueryCache().remove(event.query);
+  }
 });
 
 /**
