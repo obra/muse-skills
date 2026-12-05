@@ -9,6 +9,9 @@
     "test:cloudflare": "bun test cloudflare/build-cloudflare.test.mjs"
   },
   "devDependencies": {
+    "lucide-react-0.469.0": "npm:lucide-react@0.469.0",
+    "lucide-react-0.544.0": "npm:lucide-react@0.544.0",
+    "lucide-react-0.545.0": "npm:lucide-react@0.545.0",
     "typescript": "5.6.3"
   }
 }

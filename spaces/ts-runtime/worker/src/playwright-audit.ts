@@ -1625,11 +1625,12 @@ export interface DocumentTextRecord {
   path: string;
   chars: number;
   truncated: boolean;
+  visible_words: number;
 }
 
 async function extractDocumentText(
   page: Page,
-): Promise<{ text: string; truncated: boolean }> {
+): Promise<{ text: string; truncated: boolean; visibleWords: number }> {
   return page.evaluate((maxChars: number) => {
     const SKIP = new Set([
       "SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "SVG", "CANVAS", "VIDEO",
@@ -1661,7 +1662,8 @@ async function extractDocumentText(
     const isHidden = (el: Element) => {
       if ((el as HTMLElement).hidden || el.getAttribute("aria-hidden") === "true") return true;
       const style = getComputedStyle(el);
-      return style.display === "none" || style.visibility === "hidden";
+      if (style.display === "none" || style.visibility === "hidden") return true;
+      return style.display !== "contents" && !el.checkVisibility();
     };
     const compact = (text: string | null) => (text || "").replace(/[\s\u00a0]+/g, " ").trim();
     const walk = (node: Node, hidden: boolean) => {
@@ -1772,7 +1774,8 @@ async function extractDocumentText(
     };
     walk(document.body, false);
     flush();
-    return { text: lines.join("\n"), truncated };
+    const visibleWords = (document.body.innerText.match(/\S+/g) ?? []).length;
+    return { text: lines.join("\n"), truncated, visibleWords };
   }, MAX_DOCUMENT_TEXT_CHARS);
 }
 
@@ -3479,6 +3482,7 @@ async function captureViewport(
           path: textPath,
           chars: extracted.text.length,
           truncated: extracted.truncated,
+          visible_words: extracted.visibleWords,
         };
       } catch {
         // the captures stand; the review falls back to the source

@@ -140,3 +140,13 @@ under their `_fr_ca` directories in `kepler_vq_v2`. Conversion provenance,
 parent prompt references, transcripts, review decisions, normalization and
 encoding settings, and verified checksums are in the
 [batch manifest](manifold://speech_training_v2/tree/users/rosenberg/fr_ca_onboarding_20261110/manifest.json).
+
+## Holiday voice onboarding (2026-12-04)
+
+Sprightly Stocking (`avocado_v2:jolly_elf`) and Hearty Sleigh
+(`avocado_v2:jolly_saint`) are public English voices from 1p voice design.
+Their aesthetics_mean (1.33) and adherence_mean (2.0) are manually entered
+scores from Andrew, not measured campaign means. Names and descriptions
+match the master sheet. Packages contain normalized audio.wav, voice.json,
+and voice.pt; source checksums and encoding provenance are recorded in
+`manifold://speech_training_v2/tree/users/rosenberg/holiday_voices_onboarding_20261201/manifest.json`.
