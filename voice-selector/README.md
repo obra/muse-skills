@@ -13,7 +13,7 @@ where the loader reads it; the agent reads it at
 
 `language` records the conditioning prompt's language as an ISO 639-3 code.
 The existing English voices use `eng`; the French Canadian conversions use
-`fra`. This metadata is separate from the language used to display localized
+`fra`; the Mexican Spanish conversions use `spa`. This metadata is separate from the language used to display localized
 voice names and descriptions. The loader treats a missing field in an older
 catalog asset as `eng`. New catalog entries should record the field explicitly.
 
@@ -150,3 +150,59 @@ scores from Andrew, not measured campaign means. Names and descriptions
 match the master sheet. Packages contain normalized audio.wav, voice.json,
 and voice.pt; source checksums and encoding provenance are recorded in
 `manifold://speech_training_v2/tree/users/rosenberg/holiday_voices_onboarding_20261201/manifest.json`.
+
+## Mexican Spanish onboarding (2026-12-04)
+
+The 15 `_es_mx` entries are Spanish-language voice conversions, one approved
+candidate per original Hatch target voice. The source review sheet marks each
+selected clip as good. Their explicit language is `spa` and accent is
+`Mexican Spanish`. Names and descriptions come from the finalized es-MX tab
+in the canonical voice workbook. The finalized sheet assigns aesthetics
+1.0 and adherence 1.5; these are editorial values rather than numerical
+campaign averages.
+
+Package provenance and selected review IDs are recorded in
+`manifold://speech_training_v2/tree/users/rosenberg/es_mx_voices_onboarding_20261204/manifest.json`.
+
+## Korean onboarding (2026-12-04)
+
+The 16 `_ko_kr` entries are Korean-language voice conversions, one good-rated
+candidate per original Hatch target voice (9 masculine, 7 feminine). Their
+explicit language is `kor` and accent is `Korean`. UI and ranking descriptions
+retain the parent's vocal qualities and demographic suffix, with the accent
+adapted to Korean. The names follow the live naming guide. Aesthetics 1.0
+and adherence 1.5 are editorial defaults matching this es-MX onboarding,
+not numerical campaign averages. The selected Spirited Firecracker conversion
+retains a reviewer note about robotic tone audible in parts.
+
+Package provenance, original WAV checksums, selected review IDs, normalization
+and encoding settings are recorded in
+`manifold://speech_training_v2/tree/users/rosenberg/ko_kr_voices_onboarding_20261204/manifest.json`.
+
+## Portuguese onboarding (2026-12-05)
+
+The 26 Portuguese conversions are new catalog entries: 16 `_pt_pt` voices
+with `European Portuguese` accents and 10 `_pt_br` voices with
+`Brazilian Portuguese` accents. Both groups use `language: "por"`.
+One good-rated candidate is selected per original target per locale.
+Names and descriptions match the Portuguese staging tab. Aesthetics 1.0
+and adherence 2.0 are editorial defaults supplied by Andrew, not numerical
+campaign means. Parent catalog entries and persisted selections are unchanged.
+
+Package provenance, source checksums, normalization and encoding settings,
+review IDs, and verified artifacts are recorded in
+`manifold://speech_training_v2/tree/users/rosenberg/pt_pt_pt_br_voices_onboarding_20261205/manifest-with-metadata.json`.
+
+## fr-FR onboarding (2026-12-05)
+
+The 11 `_fr_fr` conversions use `language: "fra"` and the `French` accent.
+Each is a distinct target with a good native/conversational review. Five bad
+and ten unrated candidates are excluded. Aesthetics 1.0 / adherence 2.0 are
+editorial defaults; qualitative reviewer notes remain in the staging sheet.
+Names are provisional pending native French naming review.
+
+Normalization, source checksums, encoding settings, reviewer notes and all
+verified launch artifacts are recorded in
+`manifold://speech_training_v2/tree/users/rosenberg/fr_fr_voices_onboarding_20261205/manifest-with-metadata.json`.
+One clip required a transient peak limiter to retain loudness without overflow;
+the original audio and exact settings are retained in the manifest.

@@ -109,7 +109,7 @@ builders: web, file
 
 ## Interactive maps
 
-- Use `/opt/muse/assets/artifacts/map-runtime/dist/hatch-maps.js` and `hatch-maps.css`. Confirm both exist, copy them into the artifact's assets and reference the local copies, because a path on the build VM is not a served URL.
+- Use `/opt/muse/assets/artifacts/map-runtime/dist/hatch-maps.js` and `hatch-maps.css`. Confirm both exist, copy them into the artifact's assets and reference the local copies, because a path on the build VM is not a served URL. For a place map in a TypeScript Space, use `MapViewer` from `@hatch/space-sdk/map` instead, which includes both.
 
 - Never install another renderer, load one from a public CDN or import `@meta/maps` directly. Give the map container a resolved height.
 

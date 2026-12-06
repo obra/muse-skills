@@ -127,6 +127,31 @@ function compileSdk(bun) {
 }
 
 
+// @hatch/space-sdk/map imports the artifact map runtime, so a Space that
+// renders MapViewer gets the map control and its stylesheet in its own bundle.
+// Copy what artifacts/map-runtime built, byte for byte, so the SDK ships the
+// same patched runtime that static pages load.
+function stageSdkMapRuntime() {
+  const runtimeDist = join(ROOT, "..", "..", "artifacts", "map-runtime", "dist");
+  for (const name of ["hatch-maps.js", "hatch-maps.css"]) {
+    const source = join(runtimeDist, name);
+    if (!existsSync(source)) {
+      throw new Error(
+        `${source} missing: build artifacts/map-runtime (bun build.mjs there) before the SDK`,
+      );
+    }
+    cpSync(source, join(SDK_DIR, "dist", name));
+  }
+  // tsc keeps the side-effect imports in map.d.ts; the types need neither file.
+  const declarationPath = join(SDK_DIR, "dist", "map.d.ts");
+  const declaration = readFileSync(declarationPath, "utf8");
+  const runtimeImports = 'import "./hatch-maps.js";\nimport "./hatch-maps.css";\n';
+  if (declaration.split(runtimeImports).length - 1 !== 1) {
+    throw new Error("expected the map runtime imports once in map.d.ts");
+  }
+  writeFileSync(declarationPath, declaration.replace(runtimeImports, ""));
+}
+
 function bundleIconsCli(bun) {
   run(bun, ["build", "./icons/cli.ts", "--target=bun", "--outfile", join(DIST, ICONS_CLI_NAME)], { cwd: ROOT });
 }
@@ -734,6 +759,7 @@ async function main() {
   installDeps(bun);
   compileSdk(bun);
   await bundleSdkPdf();
+  stageSdkMapRuntime();
   packSdk(bun);
   await buildBaseUi(bun);
   buildMuseUi(bun);

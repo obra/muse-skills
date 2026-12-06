@@ -54,6 +54,8 @@ const map = MapHelpers.mountMap(el, { places, baseStyle: 'light' }, showPlaceLis
 
 - In a TypeScript Space, copy `map_helpers.mjs` into `client/src/` and import from it instead. The names below are the same either way: reach them through `MapHelpers` on a static page and import them in a Space.
 
+- If you need an interactive place map in a TypeScript Space, use `MapViewer` from `@hatch/space-sdk/map` instead. It brings the map control and its stylesheet, and its type declarations document its props.
+
 - `mountMap` checks capabilities and connects fatal errors to the required `onUnavailable` callback, its third argument. It returns the control's map handle or `null`.
 
 - Supply that callback yourself, showing the place list or the data as a table or chart. The helper creates no page UI.

@@ -373,6 +373,8 @@ const labelLayer: LayerSpecification = {
 type Selection = {
   map: any | null;
   index: number | null;
+  /** True while `index` waits for the places source, which mounts after the map is ready. */
+  pending: boolean;
   /** Installed by the component so a marker re-renders on selection change. */
   notify: ((index: number | null) => void) | null;
   apply: () => void;
@@ -449,6 +451,11 @@ function ArtifactMap({
       onMapReady={map => {
         selection.map = map;
         selection.apply();
+        // The places source mounts after the map is ready, so a selection made
+        // before then is applied once that source exists.
+        map.on('sourcedata', (event: any) => {
+          if (event.sourceId === SOURCE_ID && selection.pending) selection.apply();
+        });
 
         // Clicking the map away from a pin clears the selection. The pin's
         // own click is a layer/marker prop, so this only has to recognise a
@@ -606,13 +613,18 @@ export function mountMap(container: HTMLElement, options: MountOptions): MapHand
   const selection: Selection = {
     map: null,
     index: null,
+    pending: false,
     notify: null,
     apply() {
       this.notify?.(this.index);
       const map = this.map;
       // No places source on the marker path — markers re-render off `notify`
       // instead, and setting feature state on a missing source throws.
-      if (!map || !map.getSource(SOURCE_ID)) return;
+      if (!map || !map.getSource(SOURCE_ID)) {
+        this.pending = this.index !== applied;
+        return;
+      }
+      this.pending = false;
       if (applied != null) {
         map.setFeatureState(
           {source: SOURCE_ID, id: applied},

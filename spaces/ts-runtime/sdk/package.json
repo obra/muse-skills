@@ -1,6 +1,6 @@
 {
   "name": "@hatch/space-sdk",
-  "version": "0.14.0",
+  "version": "0.19.0",
   "description": "TypeScript SDK consumed by every Muse TS web artifact — defines the action contract, ctx, and the client-side typed RPC.",
   "type": "module",
   "main": "./dist/index.js",
@@ -8,7 +8,10 @@
   "sideEffects": [
     "./styles.css",
     "./dist/client.js",
-    "./dist/pdf.js"
+    "./dist/pdf.js",
+    "./dist/map.js",
+    "./dist/hatch-maps.js",
+    "./dist/hatch-maps.css"
   ],
   "exports": {
     ".": {
@@ -30,6 +33,10 @@
     "./pdf": {
       "types": "./dist/pdf.d.ts",
       "import": "./dist/pdf.js"
+    },
+    "./map": {
+      "types": "./dist/map.d.ts",
+      "import": "./dist/map.js"
     },
     "./icons": {
       "types": "./dist/icons/index.d.ts",
