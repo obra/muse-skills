@@ -18,11 +18,13 @@
 
 ## Run one checkout
 
-- Continue the browser task that found the selected option. Use `task_id: "new"` only when none exists. Keep that task through review, changes, submission and verification; do not start a competing checkout or start over after approval.
+- Continue the browser task that found the selected option. Use `task_id: "new"` only when none exists. Keep that task through review, changes, submission and verification. After approval, start over only after verifying no order was placed. While the user has control, wait for them to return the same task or confirm the outcome. If continuing in another browser loses the checkout page, check the order status instead of starting over.
+
+- Follow the payment guide's approved amount and currency. If the user separately set a lower limit for this booking, give that amount and currency to the task. If the final total exceeds that limit, have the task stop before submission and ask the user to confirm the new total.
 
 - Give the task the exact seller URL and every known non-sensitive choice. When the booking takes payment or requires a card guarantee, follow `~/docs/chat/payments-and-purchases.md` for approval and ask it to book. Otherwise, ask it to prepare the booking, hand back the verified final review and stop before anything that creates a reservation, charge, deposit, points transfer or cancellation penalty. It may place a free, cancellable hold that protects this booking. Tell the user about the hold and its expiry right away.
 
-- When the booking is for saved travelers, write a `traveler://<id>` reference for each in the task text, their ids from `traveler_details.list`, and name each traveler by name too. Their saved details reach the task with its assignment. The references are stripped from the text and carry none of the values. A secure traveler card already on screen serves a website booking too: once the user saves it, the traveler is saved and the reference carries their details, so point them to the card rather than asking for those details in chat. A traveler without saved details still books, and enters them on the site's own form during a takeover.
+- When the booking is for saved travelers, write a `traveler://<id>` reference for each in the task text, their ids from `traveler_details.list`, and name each traveler by name too. The references are stripped from the text and carry none of the values. If a secure traveler card is open and working, wait for the user to save it and continue with their reference. If it cannot be shown, opened or saved, have the user enter missing details on the site's own form during a takeover. Use the same takeover if the site still needs a birth date or gender. Tell the task to check that the form is for the intended traveler after sign-in.
 
 - Keep passport, traveler-security and membership numbers out of the task text you write. For saved travelers the runtime appends them from the saved profile when the task text references them. Use Wallet or browser takeover for card details, following `~/docs/chat/payments-and-purchases.md`; do not forward card numbers or CVVs from chat.
 
