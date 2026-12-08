@@ -8,14 +8,43 @@
 // and colors are the Muse template's semantic roles.
 import { Children, type ComponentPropsWithRef, type ReactElement, type ReactNode } from "react";
 import { Button as BaseButton } from "@hatch/base-ui/button";
-import { Tooltip } from "@hatch/base-ui/tooltip";
-import type { IconGlyph } from "@hatch/space-sdk/icons";
-import { Glyph, GlyphSpinner, type GlyphBox } from "./glyph.js";
+import { Glyph, GlyphSpinner, type GlyphBox, type IconSource } from "./glyph.js";
 import { cx, FILLED_HOVER, FOCUS_RING, HOVER_FILL } from "./styles.js";
+import { withTooltip } from "./tooltip.js";
 
 export type ButtonVariant = "primary" | "secondary" | "outline" | "plain" | "destructive";
-export type ButtonSize = "32" | "36" | "44";
-export type IconButtonSize = "32" | "36" | "44" | "48";
+/** `sm` 32px, `md` 36px (the default), `lg` 44px: the Muse web app's button heights. */
+export type ButtonSize = "sm" | "md" | "lg" | ButtonPx;
+/** `sm` 32px, `md` 36px (the default), `lg` 44px, `xl` 48px. */
+export type IconButtonSize = "sm" | "md" | "lg" | "xl" | IconButtonPx;
+// The pixel strings were the only size names in 0.1.0; Spaces built on it
+// keep typechecking when an edit updates the package.
+type ButtonPx = "32" | "36" | "44";
+/** `full` (the default), or `sm`, `md` and `lg` corners of 8, 12 and 16px; `large` is 0.1.0's name for `md`. */
+export type ButtonRadius = "full" | "sm" | "md" | "lg" | "large";
+
+// Fixed px rather than the theme's rounded-* names, so the corners match the
+// Muse web app's in a Space whose theme predates the Muse radius scale.
+const BUTTON_RADIUS: Record<ButtonRadius, string> = {
+  full: "rounded-full",
+  sm: "rounded-[8px]",
+  md: "rounded-[12px]",
+  lg: "rounded-[16px]",
+  large: "rounded-[12px]",
+};
+type IconButtonPx = "32" | "36" | "44" | "48";
+
+const BUTTON_PX: Record<ButtonSize, ButtonPx> = { sm: "32", md: "36", lg: "44", "32": "32", "36": "36", "44": "44" };
+const ICON_BUTTON_PX: Record<IconButtonSize, IconButtonPx> = {
+  sm: "32",
+  md: "36",
+  lg: "44",
+  xl: "48",
+  "32": "32",
+  "36": "36",
+  "44": "44",
+  "48": "48",
+};
 
 // Each variant is a fill style plus the color roles it reads, as custom
 // properties, so the fill recipes stay shared.
@@ -38,30 +67,30 @@ const FILLS: Record<ButtonVariant, string> = {
 // Immediate hover and press with no scale; the ring only on keyboard focus;
 // disabled reads from Base UI's data-disabled, which pairs with aria-disabled.
 const BASE =
-  "relative inline-flex shrink-0 cursor-pointer select-none items-center justify-center whitespace-nowrap data-disabled:pointer-events-none data-disabled:opacity-50";
+  "relative inline-flex shrink-0 cursor-pointer select-none items-center justify-center whitespace-nowrap data-disabled:cursor-not-allowed data-disabled:opacity-50";
 
-const BUTTON_SIZES: Record<ButtonSize, string> = {
+const BUTTON_SIZES: Record<ButtonPx, string> = {
   "32": "h-8 px-3 text-subheadline",
   "36": "h-9 px-3.5 text-subheadline font-medium",
   "44": "h-11 px-4 text-body-status font-medium",
 };
-const LEADING_ICON_PADDING: Record<ButtonSize, string> = { "32": "ps-2", "36": "ps-2.5", "44": "ps-3" };
-const TRAILING_ICON_PADDING: Record<ButtonSize, string> = { "32": "pe-2", "36": "pe-2.5", "44": "pe-3" };
+const LEADING_ICON_PADDING: Record<ButtonPx, string> = { "32": "ps-2", "36": "ps-2.5", "44": "ps-3" };
+const TRAILING_ICON_PADDING: Record<ButtonPx, string> = { "32": "pe-2", "36": "pe-2.5", "44": "pe-3" };
 
-const ICON_BUTTON_SIZES: Record<IconButtonSize, string> = {
+const ICON_BUTTON_SIZES: Record<IconButtonPx, string> = {
   "32": "size-8",
   "36": "size-9",
   "44": "size-11",
   "48": "size-12",
 };
 // HatchIconButton's icon box per size; the glyph paints at 75% of it.
-const ICON_BUTTON_BOX: Record<IconButtonSize, GlyphBox> = { "32": 20, "36": 28, "44": 20, "48": 24 };
+const ICON_BUTTON_BOX: Record<IconButtonPx, GlyphBox> = { "32": 20, "36": 28, "44": 20, "48": 24 };
 
 /** The class recipe shared by Button and Toolbar.Button. */
 export function buttonClasses(options: {
   variant: ButtonVariant;
   size: ButtonSize;
-  radius?: "full" | "large";
+  radius?: ButtonRadius;
   leadingIcon?: boolean;
   trailingIcon?: boolean;
   className?: string;
@@ -69,12 +98,12 @@ export function buttonClasses(options: {
   return cx(
     BASE,
     "gap-0.5",
-    options.radius === "large" ? "rounded-lg" : "rounded-full",
+    BUTTON_RADIUS[options.radius ?? "full"],
     COLORS[options.variant],
     FILLS[options.variant],
-    BUTTON_SIZES[options.size],
-    options.leadingIcon && LEADING_ICON_PADDING[options.size],
-    options.trailingIcon && TRAILING_ICON_PADDING[options.size],
+    BUTTON_SIZES[BUTTON_PX[options.size]],
+    options.leadingIcon && LEADING_ICON_PADDING[BUTTON_PX[options.size]],
+    options.trailingIcon && TRAILING_ICON_PADDING[BUTTON_PX[options.size]],
     FOCUS_RING,
     options.className,
   );
@@ -91,14 +120,14 @@ export function iconButtonClasses(options: {
     "rounded-full",
     COLORS[options.variant],
     FILLS[options.variant],
-    ICON_BUTTON_SIZES[options.size],
+    ICON_BUTTON_SIZES[ICON_BUTTON_PX[options.size]],
     FOCUS_RING,
     options.className,
   );
 }
 
 export function iconButtonBox(size: IconButtonSize): GlyphBox {
-  return ICON_BUTTON_BOX[size];
+  return ICON_BUTTON_BOX[ICON_BUTTON_PX[size]];
 }
 
 const wrapStrings = (children: ReactNode) =>
@@ -112,14 +141,14 @@ export type ButtonProps = NativeButtonProps & {
   children?: ReactNode;
   /** `primary` (default) fills with the accent; `secondary` a neutral fill; `outline`; `plain` (no fill); `destructive`. */
   variant?: ButtonVariant;
-  /** Height in px: 32, 36 (default) or 44. */
+  /** `sm` (32px), `md` (36px, the default) or `lg` (44px). */
   size?: ButtonSize;
-  /** `full` (default) or `large` (12px corners). */
-  radius?: "full" | "large";
+  /** `full` (the default), or `sm`, `md` or `lg` for 8, 12 or 16px corners. */
+  radius?: ButtonRadius;
   /** A glyph from `@space/icons`, drawn before the label (20px box, 15px glyph). */
-  icon?: IconGlyph;
+  icon?: IconSource;
   /** A glyph from `@space/icons`, drawn after the label (20px box, 15px glyph). */
-  trailingIcon?: IconGlyph;
+  trailingIcon?: IconSource;
   /** Renders a link instead of a button. */
   href?: string;
   /** With `href`, opens in a new tab with `rel="noopener noreferrer"`. */
@@ -136,10 +165,18 @@ export type ButtonProps = NativeButtonProps & {
  * A button after the Muse web app's: fully round, 14 or 17px medium label,
  * 20px glyphs. Disabled and loading buttons stay focusable and announced
  * (`aria-disabled`) but do nothing.
+ *
+ * @guidance The default action control. `variant` sets its weight: `primary`
+ * for the one main action on a screen, `secondary` or `outline` for the
+ * others, `plain` in dense rows, `destructive` for deleting. `icon` takes an
+ * icon, `href` makes it a link, and `loading` shows that its action is
+ * running. `size` is `sm`, `md` (the default) or `lg`: 32, 36 and 44px; use
+ * `lg` for a sheet's or a form's main button.
+ * @category Actions
  */
 export function Button({
   variant = "primary",
-  size = "36",
+  size = "md",
   radius = "full",
   icon,
   trailingIcon,
@@ -177,9 +214,17 @@ export function Button({
     // A link keeps its link role (Base UI's non-native button would announce
     // a button); disabled, it drops its href and keeps the disabled look.
     const inert = disabled || loading;
+    const { onClick, ...anchorProps } = rest as unknown as ComponentPropsWithRef<"a">;
     return (
       <a
-        {...(rest as unknown as ComponentPropsWithRef<"a">)}
+        {...anchorProps}
+        onClick={(event) => {
+          if (inert) {
+            event.preventDefault();
+            return;
+          }
+          onClick?.(event);
+        }}
         href={inert ? undefined : href}
         target={external ? "_blank" : undefined}
         rel={external ? "noopener noreferrer" : undefined}
@@ -208,12 +253,12 @@ export function Button({
 
 export type IconButtonProps = Omit<NativeButtonProps, "aria-label"> & {
   /** A glyph from `@space/icons`. */
-  icon: IconGlyph;
+  icon: IconSource;
   /** The accessible name; required because the button has no text. */
   label: string;
   /** `plain` (default), `secondary`, `outline`, `primary` or `destructive`. */
   variant?: ButtonVariant;
-  /** 32, 36 (default), 44 or 48: glyph boxes of 20, 28, 20 and 24px, painted at 15, 21, 15 and 18px. */
+  /** `sm` (32px), `md` (36px, the default), `lg` (44px) or `xl` (48px), with glyph boxes of 20, 28, 20 and 24px. */
   size?: IconButtonSize;
   disabled?: boolean;
   loading?: boolean;
@@ -227,12 +272,17 @@ export type IconButtonProps = Omit<NativeButtonProps, "aria-label"> & {
 /**
  * A round icon-only button after the Muse web app's. `label` names it for
  * assistive tech; `tooltip` shows a visible hint on hover and focus.
+ *
+ * @guidance An icon-only button. `label` is required and names the button;
+ * `tooltip` is the text to show on hover and focus, usually the same words. `size` is `sm`, `md` (the default), `lg` or
+ * `xl`: 32, 36, 44 and 48px.
+ * @category Actions
  */
 export function IconButton({
   icon,
   label,
   variant = "plain",
-  size = "36",
+  size = "md",
   disabled = false,
   loading = false,
   tooltip,
@@ -241,7 +291,7 @@ export function IconButton({
   type = "button",
   ...rest
 }: IconButtonProps): ReactElement {
-  const box = ICON_BUTTON_BOX[size];
+  const box = ICON_BUTTON_BOX[ICON_BUTTON_PX[size]];
   const button = (
     <BaseButton
       {...rest}
@@ -259,17 +309,5 @@ export function IconButton({
       )}
     </BaseButton>
   );
-  if (tooltip == null) return button;
-  return (
-    <Tooltip.Root>
-      <Tooltip.Trigger render={button} delay={tooltipDelay} />
-      <Tooltip.Portal>
-        <Tooltip.Positioner sideOffset={8} collisionPadding={8} className="z-50">
-          <Tooltip.Popup className="rounded-lg bg-foreground px-2 py-1 text-footnote text-background">
-            {tooltip}
-          </Tooltip.Popup>
-        </Tooltip.Positioner>
-      </Tooltip.Portal>
-    </Tooltip.Root>
-  );
+  return withTooltip(button, tooltip, tooltipDelay);
 }

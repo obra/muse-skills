@@ -2,7 +2,8 @@
 import type { CSSProperties } from "react";
 
 export type IconWeight = 300 | 400 | 500 | 600 | 700;
-export type IconSize = 12 | 16 | 20 | 24 | 32 | 40 | 48;
+/** Pixels. A glyph is one 24-unit drawing, so it renders at any positive size. */
+export type IconSize = number;
 export type IconPath = Readonly<{
   d: string;
   fill: "none" | "currentColor";
@@ -42,6 +43,6 @@ export function iconLabel(props: IconAccessibility): string | null {
 }
 
 export function iconSize(size: IconSize = 24): IconSize {
-  if (![12, 16, 20, 24, 32, 40, 48].includes(size)) throw new Error("Unsupported icon size");
+  if (!Number.isFinite(size) || size <= 0) throw new Error("Unsupported icon size");
   return size;
 }

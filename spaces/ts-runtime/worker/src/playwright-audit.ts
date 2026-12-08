@@ -95,6 +95,9 @@ import { fulfillLocalAuditRequest } from "./local-audit-transport";
 //                    "focused": "..."|null,
 //                    "low_contrast": [{ "selector": "...", "text": "...", "ratio": N }],
 //                    "opaque_background": "<selector> #rrggbb"|null,
+//                    "control_count": N,  // widgets: visible buttons, links, fields
+//                    "controls": [{ "selector": "...", "text": "..." }],
+//                    "small_text": [{ "selector": "...", "text": "...", "px": N }],  // under 11px
 //                    "clipped": [...], "error": "..."|null } ]
 //                 | null,     // only with --targets; null otherwise
 //     "error":           "<populated when ok=false>"
@@ -147,6 +150,7 @@ import {
 } from "./blueprint-capture";
 import {
   OUTSIDE_LIMIT,
+  WIDGET_MIN_FONT_PX,
   measureTargetView,
   normalizeWidgetId,
   paintHostBackdrop,
@@ -576,9 +580,10 @@ export function classifyImageSource(
 interface MobileLayoutAudit {
   // The mobile viewport width the page was measured at (typically 390).
   viewport_width: number;
-  // The widest horizontal extent the document actually laid out to.
+  // The widest horizontal extent the page laid out to: the document's, or on a
+  // full-stack Space the screen plus what overflows the SDK root.
   scroll_width: number;
-  // How far the document overflows the viewport horizontally, in CSS px
+  // How far the page overflows the viewport horizontally, in CSS px
   // (0 when it fits). Clamped at 0 — a page narrower than the viewport is fine.
   overflow_px: number;
   // Best-effort selector of the widest element poking past the right edge, so a
@@ -586,9 +591,9 @@ interface MobileLayoutAudit {
   // meaningful overflow.
   widest_selector: string | null;
   // "fail" once overflow_px exceeds the tolerance: a page-level sideways scroll
-  // on a phone, which is essentially always a defect. Inner scroll regions
-  // (carousels, wide tables in overflow-x:auto) do not grow the document's
-  // scrollWidth, so they never trip this; the element-level
+  // on a phone, which is essentially always a defect. Scroll regions inside
+  // the page (carousels, wide tables in overflow-x:auto) widen neither the
+  // document nor the SDK root, so they never trip this; the element-level
   // `horizontal_scrollers` scan reports them instead.
   verdict: "pass" | "fail";
 }
@@ -598,7 +603,7 @@ interface MobileLayoutAudit {
  * mobile-layout audit and verdict. Pure (no Chromium) so the tolerance/verdict
  * contract is unit-testable. Measures PAGE-LEVEL overflow only: intentional
  * horizontal scroll belongs to inner containers, which clip/scroll internally
- * and do not grow document scrollWidth, so they do not fail here.
+ * and widen neither the document nor the SDK root, so they do not fail here.
  */
 export function classifyMobileOverflow(
   viewportWidth: number,
@@ -1259,6 +1264,10 @@ interface AuditDiagnostics {
   shared_launch_failed: boolean; // shared-browser launch failed → per-pass
   nav_retries: number; // transient-nav retries taken
   settle_retries: number; // viewports whose navigation settle needed the one retry
+  // How far the page was wider than the phone screen, absent without a phone pass
+  // and when the probe threw or timed out, which the flag below then says.
+  mobile_overflow_px?: number;
+  mobile_overflow_probe_failed?: true;
 }
 
 // Cap how many blocked URLs we keep so a runaway Space can't bloat the
@@ -2823,6 +2832,10 @@ function logAuditEvent(event: string, fields: Record<string, unknown> = {}): voi
 // top of runAudit for safety. Surfaced in the envelope diagnostics.
 let navRetriesThisRun = 0;
 
+// Whether the last phone overflow probe threw or timed out, so that its passing
+// fallback is not logged as a measured 0. Module-scoped like the count above.
+let mobileOverflowProbeFailed = false;
+
 // A transient main-document status worth one retry (server-side hiccup), vs a
 // deterministic 4xx (auth/notary refusal, real 404) which retry can never fix.
 // Pure — unit-tested without Chromium.
@@ -3053,9 +3066,8 @@ async function probeColorScheme(
  * The probe walks `body *` calling `getBoundingClientRect()` per element, which
  * forces a synchronous layout each time. `page.evaluate` carries no timeout of
  * its own, so on a dense artifact this is the one place in the harness that can
- * stall without bound — and it has never produced a non-zero result in
- * production, so stalling here buys nothing. Losing the measurement degrades to
- * a passing verdict, exactly as any other probe failure already does. */
+ * stall without bound. Losing the measurement degrades to a passing verdict,
+ * exactly as any other probe failure already does. */
 const MOBILE_OVERFLOW_PROBE_TIMEOUT_MS = 5_000;
 
 async function withOverflowProbeTimeout<T>(work: Promise<T>): Promise<T> {
@@ -3088,11 +3100,17 @@ async function evaluateMobileOverflow(
       const doc = document.documentElement;
       const body = document.body;
       const scrollingEl = document.scrollingElement ?? doc;
-      const viewportWidth = window.innerWidth || (doc ? doc.clientWidth : 0) || 0;
+      // A phone's innerWidth grows with a document wider than the screen, and
+      // the document's client width does not.
+      const viewportWidth = (doc ? doc.clientWidth : 0) || window.innerWidth || 0;
+      // Full-stack Spaces scroll inside the SDK root, not the document, so
+      // content wider than the screen widens the root and never the document.
+      const root = document.querySelector("[data-generated-space-root]");
       const scrollWidth = Math.max(
         scrollingEl ? scrollingEl.scrollWidth : 0,
         doc ? doc.scrollWidth : 0,
         body ? body.scrollWidth : 0,
+        root ? viewportWidth + root.scrollWidth - root.clientWidth : 0,
       );
       // Point the fix at the widest element that extends past the right edge.
       let widestSelector: string | null = null;
@@ -3105,7 +3123,9 @@ async function evaluateMobileOverflow(
         scanned += 1;
         const rect = el.getBoundingClientRect();
         if (rect.width <= 0 || rect.height <= 0) continue;
-        if (rect.right > widestRight + 1) {
+        // Whatever reaches past the page's own width is clipped or fixed
+        // and did not widen the page, so it is not the element to fix.
+        if (rect.right > widestRight + 1 && rect.right <= scrollWidth + 1) {
           widestRight = rect.right;
           const tag = el.tagName.toLowerCase();
           const id = el.id ? `#${el.id}` : "";
@@ -3125,6 +3145,7 @@ async function evaluateMobileOverflow(
       widestSelector: string | null;
       scanned: number;
     };
+    mobileOverflowProbeFailed = false;
     return classifyMobileOverflow(
       raw.viewportWidth,
       raw.scrollWidth,
@@ -3132,6 +3153,7 @@ async function evaluateMobileOverflow(
     );
   } catch {
     // Never fail the audit on a probe error; report "fits".
+    mobileOverflowProbeFailed = true;
     return classifyMobileOverflow(MOBILE_VIEWPORT.width, MOBILE_VIEWPORT.width, null);
   }
 }
@@ -3567,6 +3589,9 @@ async function captureTargetView(
     focused: null,
     low_contrast: [],
     opaque_background: null,
+    control_count: 0,
+    controls: [],
+    small_text: [],
     clipped: [],
     error: null,
   };
@@ -3629,6 +3654,7 @@ async function captureTargetView(
         checkFocus: spec.checkFocus,
         limit: OUTSIDE_LIMIT,
         backdrop: spec.backdrop,
+        minFontPx: WIDGET_MIN_FONT_PX,
       });
       Object.assign(result, measure);
       result.clipped = await observeNodes(page)
@@ -3652,6 +3678,7 @@ async function captureTargetView(
 async function runAudit(args: CliArgs): Promise<AuditReport> {
   const started = performance.now();
   navRetriesThisRun = 0;
+  mobileOverflowProbeFailed = false;
   const report = emptyReport(args);
   const consoleErrors: string[] = [];
   const consoleWarnings: string[] = [];
@@ -4011,6 +4038,10 @@ async function runAudit(args: CliArgs): Promise<AuditReport> {
     settle_retries:
       (report.readiness.desktop?.retried ? 1 : 0) +
       (report.readiness.mobile?.retried ? 1 : 0),
+    mobile_overflow_px: mobileOverflowProbeFailed
+      ? undefined
+      : report.mobile_layout?.overflow_px,
+    mobile_overflow_probe_failed: mobileOverflowProbeFailed || undefined,
   };
   logAuditEvent("done", {
     ok: report.ok,

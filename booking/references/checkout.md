@@ -44,7 +44,7 @@
 
 - Keep the offer, order, transaction or browser task ID until the outcome is known.
 
-- After a timeout, an error or an unclear page, check whether a booking exists before doing anything else. Use the connector's status command, the signed-in account, or a narrow search of connected email for a matching confirmation.
+- After a timeout, error or unclear page, check whether a booking or charge exists. Read the connector's status or check the matching order in the seller's signed-in account, using the existing browser task for a website booking. Check matching payment activity when available, or ask the user to check it. A matching email can confirm an order, but no email does not establish that no order or charge exists. If the evidence is inconclusive, say what is still unknown and leave the checkout unresolved.
 
 - Never submit again while a booking may exist. Switch sellers or start a new checkout only after establishing that no booking was created.
 

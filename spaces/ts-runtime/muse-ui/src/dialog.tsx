@@ -2,7 +2,7 @@
 import type { ReactElement, ReactNode } from "react";
 import { Glyph } from "./glyph.js";
 import { CloseGlyph } from "./glyphs.js";
-import { cx, ELEVATION_1, ELEVATION_3, FILLED_HOVER, FOCUS_RING, POPUP_TRANSITION } from "./styles.js";
+import { BACKDROP, CLOSE_BUTTON, cx, DIALOG_CORNERS, ELEVATION_3, MODAL_POPUP_CLIP, POPUP_TRANSITION } from "./styles.js";
 import { Dialog as BaseDialog } from "@hatch/base-ui/dialog";
 
 export type DialogSize = "sm" | "md" | "lg";
@@ -40,6 +40,12 @@ const WIDTH: Record<DialogSize, string> = {
  * backdrop, title and close button on top, scrolling body, actions below.
  * Focus moves into the dialog, stays there while it is open, and returns to
  * the trigger on close; Escape and an outside click dismiss it.
+ *
+ * @guidance A modal for a short task that must finish before going back, such
+ * as renaming: `title`, the body as children, and `actions`; a button closes
+ * it as `<Dialog.Close render={<Button>Done</Button>} />`. On phones, prefer `Drawer` for detail and
+ * filters. `closeLabel` defaults to the English "Close".
+ * @category Overlays
  */
 function DialogRoot({
   title,
@@ -63,14 +69,16 @@ function DialogRoot({
     >
       {trigger == null ? null : <BaseDialog.Trigger render={trigger} />}
       <BaseDialog.Portal>
-        <BaseDialog.Backdrop className="fixed inset-0 z-50 bg-black/10 transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0 motion-reduce:transition-none dark:bg-black/40" />
+        <BaseDialog.Backdrop className={BACKDROP} />
         {/* Centers the dialog in the safe viewport: 16px plus each inset
             (tailwindcss-safe-area offsets), so on a phone it clears the
             status bar and the home indicator. */}
         <BaseDialog.Viewport className="fixed inset-0 z-50 flex items-center justify-center pt-safe-offset-4 pb-safe-offset-4 px-safe-offset-4">
           <BaseDialog.Popup
             className={cx(
-              "flex max-h-full w-full flex-col overflow-hidden rounded-[32px] bg-popover text-popover-foreground outline-none",
+              "flex max-h-full w-full flex-col bg-popover text-popover-foreground outline-none",
+              MODAL_POPUP_CLIP,
+              DIALOG_CORNERS,
               ELEVATION_3,
               POPUP_TRANSITION,
               WIDTH[size],
@@ -78,7 +86,7 @@ function DialogRoot({
             )}
           >
             <div className="flex shrink-0 items-start gap-2 pt-4 pe-4 pb-4 ps-6">
-              <div className="flex min-h-7 min-w-0 flex-1 flex-col justify-center gap-1">
+              <div className="flex min-h-7 min-w-0 flex-1 flex-col justify-center gap-1 max-sm:text-center">
                 <BaseDialog.Title className="text-title-3 font-semibold">{title}</BaseDialog.Title>
                 {description == null ? null : (
                   <BaseDialog.Description className="text-body text-muted-foreground">
@@ -89,12 +97,7 @@ function DialogRoot({
               {hideCloseButton ? null : (
                 <BaseDialog.Close
                   aria-label={closeLabel}
-                  className={cx(
-                    "inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full bg-secondary text-secondary-foreground",
-                    ELEVATION_1,
-                    FILLED_HOVER,
-                    FOCUS_RING,
-                  )}
+                  className={CLOSE_BUTTON}
                 >
                   <Glyph glyph={CloseGlyph} box={20} className="m-0.5" />
                 </BaseDialog.Close>

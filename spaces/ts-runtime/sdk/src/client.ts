@@ -37,6 +37,8 @@ export type {
   SafeAreaTopScrimProps,
   SafeAreaTopScrimVariant,
 } from "./client/safe-area";
+export { OneScreen } from "./client/one-screen";
+export type { OneScreenFillProps, OneScreenProps } from "./client/one-screen";
 
 export { bytesToBase64, fileToBase64 } from "./client/file-encoding";
 export type { SpaceActionIssue } from "./client/request-issues";

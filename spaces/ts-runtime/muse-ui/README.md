@@ -5,6 +5,15 @@ Components for Muse-template Spaces, designed after the Muse web app's own
 built on Base UI through `@hatch/base-ui`. Builders import them and do not edit
 them. This file is the reference for both packages.
 
+The API follows the conventions of Muse UI (`fbsource/nest/apps/mu/muse_genui`,
+`src/ui`): names follow Base UI and shadcn/ui where they name the same thing;
+every interactive component is a Base UI part; a value `x` is controlled with
+`x`/`onXChange` and kept inside without it (`defaultX` sets where it starts);
+form controls take `label`, `description`, `error` and `required`; a container
+whose items hold content takes them as children (`Tabs.Tab`,
+`Accordion.Item`, `List.Item`), and a pure value picker takes an `options`
+array (`Select`, `RadioGroup`, `ToggleGroup`).
+
 ```tsx
 import { Button, Dialog, IconButton, Menu, TabBar, Toolbar } from "@hatch/muse-ui";
 import { HomeGlyph, MoreVertGlyph, SearchGlyph } from "@space/icons";
@@ -38,22 +47,25 @@ import { HomeGlyph, MoreVertGlyph, SearchGlyph } from "@space/icons";
 
 ## Components
 
-Icons are always glyphs from `@space/icons` (`HomeGlyph`, `PlusGlyph`, ...),
-passed as props and drawn with `Icon` from `@hatch/space-sdk/icons`. As in the
+Icons come from `@space/icons` and are passed as props: a glyph (`HomeGlyph`)
+or the icon component (`HomeIcon`), since builders reach for either. Glyphs are
+drawn with `Icon` from `@hatch/space-sdk/icons`. As in the
 Muse web app's `HatchIcon`, each glyph sits centered in a box and paints at 75%
 of it, because XMDS glyphs fill their viewBox: a 20px box paints 15px, 24px
 paints 18px, and 28px paints 21px. Loading spinners take the painted size.
 
 - **`Button`**: `variant` (`primary` default, filled with the accent;
   `secondary`, a neutral fill; `outline`; `plain`, no fill; `destructive`),
-  `size` (`"32"`, `"36"` default, `"44"`), `radius` (`full` default or
-  `large`, 12px corners), `icon` and `trailingIcon` (20px box, 15px glyph),
+  `size` (`sm` 32px, `md` 36px default, `lg` 44px), `radius` (`full` default,
+  or `sm`, `md` and `lg` for 8, 12 and 16px corners), `icon` and
+  `trailingIcon` (20px box, 15px glyph),
   `href` (renders a link) with `external` (new tab,
   `rel="noopener noreferrer"`), `disabled`,
   `loading` with optional `loadingText`. Other button props pass through.
 - **`IconButton`**: `icon`, a required `label` (its accessible name),
-  `variant` (`plain` default, same five as `Button`), `size` (`"32"`, `"36"`
-  default, `"44"`, `"48"`, with 20, 28, 20 and 24px glyph boxes), `disabled`,
+  `variant` (`plain` default, same five as `Button`), `size` (`sm` 32px, `md` 36px
+  default, `lg` 44px, `xl` 48px, with 20, 28, 20 and 24px glyph boxes),
+  `disabled`,
   `loading`, `tooltip` with `tooltipDelay` (default 500 ms). The tooltip shows
   on hover and keyboard focus.
 - **`Dialog`**: `title`, `description`, children (the scrolling body),
@@ -145,16 +157,51 @@ paints 18px, and 28px paints 21px. Loading spinners take the painted size.
   icon box (18px glyph), subheadline labels, caption trailing text, and the
   same light fill for hover and the selected row.
 
+The package also has form controls (`Input`, `Textarea`, `Select`, `Checkbox`,
+`Switch`, `RadioGroup`, `Slider`, `NumberField`, `ToggleGroup`), `Tabs`,
+`Accordion`, `List`, `Separator`, overlays (`Drawer`, `AlertDialog`,
+`Popover`, `toast`) and display components (`Text`, `Badge`, `Progress`,
+`Avatar`). `GUIDANCE.md` lists each with its props and when to use it, and
+each component's JSDoc says which Muse web app component it follows.
+
 Disabled and loading buttons stay focusable and are announced with
 `aria-disabled`, but do nothing. Hover and press feedback is immediate with no
 scale, and the focus ring shows only for keyboard focus.
 
+## Builder guidance
+
+The Muse builder learns these components from their own docs. The JSDoc on
+each component exported from `src/index.ts` (on the root function for one with
+parts) carries two tags:
+
+- `@guidance`: what it is for, when to choose it over its neighbors, and the
+  rules a builder must follow, written to the model. Implementation notes stay
+  in the rest of the comment.
+- `@category`: `Actions`, `Navigation`, `Forms`, `Structure`, `Overlays` or
+  `Display`, the group it is listed under.
+
+The `@guidance` block at the top of `src/index.ts` is the package-wide note.
+`bun scripts/builder-guidance.ts` writes them, with each component's and
+part's props from its props type, into `GUIDANCE.md`, which the package ships;
+the tags also stay in the type declarations. The Muse builder prompt
+(`templates/muse/build_styling.md`, "Muse components") only names the
+components by category and tells the builder to read
+`node_modules/@hatch/muse-ui/GUIDANCE.md`.
+
+After changing a tag, a props type or an export, run the script; CI's
+ts-runtime step runs it with `--check` and fails when `GUIDANCE.md` is stale.
+After adding or removing a component, also update the prompt's list. The tags
+are text the model reads, so their changes get prompt review.
+
 ## Labels
 
-`Toolbar.Back` ("Back"), `Sidebar.Toggle` ("Open navigation") and the `Dialog`
-close button ("Close") have English default labels. In an artifact whose
-interface uses another language, pass `label` (`closeLabel` on `Dialog`) in
-that language.
+`Toolbar.Back` ("Back"), `Sidebar.Toggle` ("Open navigation"), the `Dialog`
+and `Drawer` close buttons ("Close"), `Select`'s placeholder ("Choose"), `AlertDialog`'s
+buttons ("Confirm", "Cancel"), `NumberField`'s buttons ("Decrease",
+"Increase") and the toast's close button ("Close") have English defaults. In
+an artifact whose interface uses another language, pass `label`
+(`closeLabel` on `Dialog`, `Drawer` and `toast.add`, `placeholder`, `confirmLabel` and
+`cancelLabel`, `decrementLabel` and `incrementLabel`) in that language.
 
 ## Safe areas
 
@@ -171,8 +218,11 @@ from them meets the `supportsSafeAreas` requirements:
   the inset.
 - `Dialog` is centered inside `pt-safe-offset-4 pb-safe-offset-4
   px-safe-offset-4`, clear of the status bar and the home indicator.
-- `Menu` adds the measured insets to its collision padding and scrolls within
-  the space left.
+- `Menu`, `Select`'s list and `Popover` add the measured insets to their
+  collision padding and scroll within the space left.
+- `AlertDialog` is centered like `Dialog`; `Drawer` stops 24px under the top
+  inset and pads its last row by the bottom inset; toasts sit 16px under the
+  top inset, 24px from the `sm` breakpoint up.
 - `Sidebar` pads its top, bottom and start edges (`pt-safe pb-safe ps-safe`,
   growing by the start inset so its content stays 240px), inline and in the
   drawer. A `Toolbar` beside it on md and up is away from the screen's start
@@ -198,20 +248,16 @@ subpaths except `internals/*`), unstyled, for anything these components do not
 cover. Import a part by its Base UI subpath and style it with the same roles:
 
 ```tsx
-import { Popover } from "@hatch/base-ui/popover";
+import { Collapsible } from "@hatch/base-ui/collapsible";
 
-<Popover.Root>
-  <Popover.Trigger className="rounded-full bg-secondary px-4 py-2">Details</Popover.Trigger>
-  <Popover.Portal>
-    <Popover.Positioner sideOffset={6} className="z-50">
-      <Popover.Popup className="rounded-2xl bg-popover p-3 text-popover-foreground">...</Popover.Popup>
-    </Popover.Positioner>
-  </Popover.Portal>
-</Popover.Root>
+<Collapsible.Root>
+  <Collapsible.Trigger className="rounded-full bg-secondary px-4 py-2">Details</Collapsible.Trigger>
+  <Collapsible.Panel className="rounded-lg bg-card p-3 text-card-foreground">...</Collapsible.Panel>
+</Collapsible.Root>
 ```
 
-The components import the same package (`@hatch/base-ui/button`, `/tooltip`,
-`/dialog`, `/drawer`, `/menu`, `/toolbar`), so a Space that uses both has one
+The components import the same package (`@hatch/base-ui/button`, `/dialog`,
+`/menu`, `/field`, `/select`, `/toast`, ...), so a Space that uses both has one
 copy of Base UI.
 
 ## Packaging
@@ -231,8 +277,9 @@ Only the Muse template lists them (`SpaceTemplateSpec::packages`, base-ui
 first): the scaffold adds `file:` dependencies on both tarballs and installs
 them on top of the prebaked tree with no registry access. Icons need
 `@hatch/space-sdk` 0.14 or later. The glyphs the components draw themselves
-(close, check, back, menu and search, the same XMDS icons the Muse web app
-uses for those controls) are copied from
+(close, check, back, menu, search, the chevrons, plus and minus, and the
+toast glyphs: the XMDS icons the Muse web app uses for those controls) are
+copied from
 `spaces/icons/icons.json.gz` at weight 400 in
 `src/glyphs.ts`.
 

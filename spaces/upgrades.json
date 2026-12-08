@@ -1,5 +1,5 @@
 {
-  "currentVersion": 31,
+  "currentVersion": 33,
   "versionField": "platformVersion",
   "upgrades": [
     {
@@ -592,6 +592,38 @@
       "verification": [
         "The helper action and client build/typecheck succeed with explicit messages.",
         "Verify available live, saved-snapshot and unavailable UI states use the page's language, preserving the same prices and owner-only behavior. Record live paths unavailable to the builder as unverified."
+      ]
+    },
+    {
+      "version": 32,
+      "id": "2026-12-07-widget-kit",
+      "title": "Widget kit for existing widgets",
+      "runtime": "typescript",
+      "summary": "Widgets build from a kit of standard layouts in client/src/widget-kit/. A Space that gained its widget before the kit existed gets the kit's files during this edit, before you start.",
+      "applicability": "TypeScript Spaces whose space.json targets include \"widget\". Other Spaces need nothing for this version.",
+      "instructions": [
+        "If client/src/widget-kit/ is there, read its index.ts. When this edit changes the widget, build Widget.tsx from the kit: one WidgetFrame holding the layout that fits. Otherwise leave Widget.tsx as it is.",
+        "The kit is optional: a widget that needs its own look may leave it unused, and may delete it. Keep main.tsx as it is; the kit needs no import there.",
+        "Do not change other Spaces."
+      ],
+      "verification": [
+        "The client build and typecheck succeed.",
+        "If Widget.tsx changed, the audit's widget captures fit their box at every size."
+      ]
+    },
+    {
+      "version": 33,
+      "id": "2026-12-03-on-accent-token",
+      "title": "Text color for accent backgrounds",
+      "runtime": "typescript",
+      "summary": "The starter theme.css defines --on-accent, the color for text and icons on --accent, in both the light and dark palettes; the builder token lists name it.",
+      "applicability": "TypeScript Spaces whose client/src/theme.css defines --accent but not --on-accent.",
+      "instructions": [
+        "Add --on-accent next to --accent in theme.css, in the light palette and in the prefers-color-scheme: dark overrides, each a color readable on that palette's --accent. For the starter teal (#0f766e light, #2dd4bf dark) use #ffffff and #042f2e.",
+        "Use text-[var(--on-accent)] for text and icons on bg-[var(--accent)] in the code this edit touches. Leave other colors and a Space's own palette unchanged."
+      ],
+      "verification": [
+        "In both color schemes, text on accent backgrounds the edit touched is readable (at least 4.5:1 for body text)."
       ]
     }
   ]

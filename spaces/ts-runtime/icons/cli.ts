@@ -42,7 +42,6 @@ const ICONS_DIR = join(import.meta.dir, "..", "..", "icons");
 const MODULE_SPECIFIER = "@space/icons";
 const GENERATED = join("client", ".generated", "icons.ts");
 const WEIGHTS: readonly IconWeight[] = [300, 400, 500, 600, 700];
-const SIZES: readonly IconSize[] = [12, 16, 20, 24, 32, 40, 48];
 const DEFAULT_WEIGHT: IconWeight = 400;
 // <Brand?><Name><Wght300..700?><Icon|Glyph>
 const IMPORT_NAME = /^(Brand)?([A-Z][A-Za-z0-9]*?)(?:Wght(300|400|500|600|700))?(Icon|Glyph)$/;
@@ -324,8 +323,8 @@ function fill(args: string[]): void {
       return whole;
     }
     const size = Number(attrs.get("width") ?? attrs.get("height") ?? 24) as IconSize;
-    if (!SIZES.includes(size)) {
-      errors.push(`data-icon="${raw}": size ${size} is not one of ${SIZES.join(", ")}.`);
+    if (!Number.isFinite(size) || size <= 0) {
+      errors.push(`data-icon="${raw}": size ${attrs.get("width") ?? attrs.get("height")} is not a positive number of pixels.`);
       return whole;
     }
     const label = attrs.get("aria-label")?.trim();

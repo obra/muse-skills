@@ -1,6 +1,5 @@
 /** (c) Meta Platforms, Inc. and affiliates. Confidential and proprietary. */
 import { createContext, useContext, useState, type ReactElement, type ReactNode } from "react";
-import type { IconGlyph } from "@hatch/space-sdk/icons";
 import { CheckGlyph } from "./glyphs.js";
 import {
   cx,
@@ -11,7 +10,7 @@ import {
   readSafeAreaInsets,
   type SafeAreaInsets,
 } from "./styles.js";
-import { Glyph } from "./glyph.js";
+import { Glyph, type IconSource } from "./glyph.js";
 import { Menu as BaseMenu } from "@hatch/base-ui/menu";
 
 const EDGE_GAP = 6;
@@ -36,6 +35,11 @@ export type MenuProps = {
  * panel of 14px rows. Arrow keys move between items, typing jumps to a label,
  * Escape closes and returns focus to the trigger. The panel stays inside the
  * safe viewport and scrolls when it would not fit.
+ *
+ * @guidance Actions behind one button, such as More: `trigger={<IconButton
+ * icon={MoreVertGlyph} label="More options" />}` with the parts below as
+ * children. Put a destructive item last, after a `Menu.Separator`.
+ * @category Actions
  */
 function MenuRoot({
   trigger,
@@ -73,7 +77,7 @@ function MenuRoot({
         >
           <BaseMenu.Popup
             className={cx(
-              "max-h-(--available-height) min-w-56 origin-(--transform-origin) overflow-y-auto rounded-2xl bg-popover/80 p-1.5 text-popover-foreground outline-none backdrop-blur-[60px] dark:bg-secondary/80",
+              "max-h-(--available-height) min-w-56 origin-(--transform-origin) overflow-y-auto rounded-[16px] bg-popover/80 p-1.5 text-popover-foreground outline-none backdrop-blur-[60px] dark:bg-secondary/80",
               ELEVATION_3,
               POPUP_TRANSITION,
               className,
@@ -88,12 +92,12 @@ function MenuRoot({
 }
 
 const ROW =
-  "relative flex cursor-pointer items-center gap-0.5 rounded-xl px-2 py-1.5 outline-none select-none data-disabled:cursor-default data-disabled:opacity-50";
+  "relative flex cursor-pointer items-center gap-0.5 rounded-[12px] px-2 py-1.5 outline-none select-none data-disabled:cursor-default data-disabled:opacity-50";
 
 type RowContent = {
   children: ReactNode;
   /** A glyph from `@space/icons`, drawn before the label. */
-  icon?: IconGlyph;
+  icon?: IconSource;
   /** A second line under the label. */
   description?: ReactNode;
 };

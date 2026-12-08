@@ -9,8 +9,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import type { IconGlyph } from "@hatch/space-sdk/icons";
-import { Glyph } from "./glyph.js";
+import { Glyph, type IconSource } from "./glyph.js";
 import { MenuGlyph, SearchGlyph } from "./glyphs.js";
 import {
   SidebarLayoutContext,
@@ -106,7 +105,18 @@ export type SidebarProps = {
   className?: string;
 };
 
-/** The sidebar column: a `<nav>` with a header, a scrolling list and a footer. */
+/**
+ * The sidebar column: a `<nav>` with a header, a scrolling list and a footer.
+ *
+ * @guidance A navigation column for apps with lists or sections. Wrap the page
+ * in `Sidebar.Layout` (`sidebar`, and the content column as children): the
+ * sidebar runs the full height on the start side with the `Toolbar` beside it,
+ * above the content column, never under a full-width toolbar. Below md it
+ * becomes a drawer that `Sidebar.Toggle` opens from the toolbar's `leading`.
+ * It pads the edges it touches. `Sidebar.Toggle` defaults to the English label
+ * "Open navigation".
+ * @category Navigation
+ */
 function SidebarRoot({ label, children, className }: SidebarProps): ReactElement {
   const placement = useContext(SidebarPlacementContext);
   if (placement === "drawer") {
@@ -190,7 +200,7 @@ export type SidebarItemProps = {
   /** The row's text and accessible name. */
   label: string;
   /** A glyph from `@space/icons`. */
-  icon?: IconGlyph;
+  icon?: IconSource;
   /** Short trailing text or a badge, such as a count or a date. */
   trailing?: ReactNode;
   /** The current page or selection; sets `aria-current="page"`. */
@@ -215,9 +225,8 @@ function SidebarItem({
 }: SidebarItemProps): ReactElement {
   const layout = useSidebarLayout();
   const classes = cx(
-    "flex h-9 w-full shrink-0 cursor-pointer items-center gap-0.5 rounded-lg px-2 text-start",
-    selected ? "bg-foreground/5 dark:bg-foreground/12" : HOVER_FILL,
-    disabled && "cursor-default opacity-50",
+    "flex h-9 w-full shrink-0 items-center gap-0.5 rounded-[12px] px-2 text-start",
+    disabled ? "cursor-not-allowed opacity-50" : cx("cursor-pointer", selected ? "bg-foreground/5 dark:bg-foreground/12" : HOVER_FILL),
     FOCUS_RING,
     className,
   );

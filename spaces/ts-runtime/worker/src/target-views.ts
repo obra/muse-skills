@@ -114,6 +114,14 @@ export interface LowContrastNode extends OutsideNode {
   ratio: number;
 }
 
+export interface SmallTextNode extends OutsideNode {
+  /** The computed font size, in CSS px. */
+  px: number;
+}
+
+/** The smallest text a widget may set: the platforms' smallest widget style. */
+export const WIDGET_MIN_FONT_PX = 11;
+
 export interface TargetViewMeasure {
   /** How far the document scrolls past the view, in CSS px (0 when it fits). */
   scroll_x_px: number;
@@ -129,6 +137,13 @@ export interface TargetViewMeasure {
   /** Widget views: the page paints its own opaque background over the host's
    *  surface (`selector #rrggbb`), or null when it stays transparent. */
   opaque_background: string | null;
+  /** Widget views: how many visible controls (buttons, links, fields) the view
+   *  has, and the first few. Tapping a widget opens its Space, so a widget
+   *  needs few or none. */
+  control_count: number;
+  controls: OutsideNode[];
+  /** Widget views: visible text set smaller than WIDGET_MIN_FONT_PX. Capped. */
+  small_text: SmallTextNode[];
 }
 
 export interface TargetViewReport extends TargetViewMeasure {
@@ -160,6 +175,8 @@ export function measureTargetView(args: {
   checkFocus: boolean;
   limit: number;
   backdrop: string | null;
+  /** WIDGET_MIN_FONT_PX, passed in because this function runs in the page. */
+  minFontPx: number;
 }): TargetViewMeasure {
   const doc = document.documentElement;
   const vw = window.innerWidth;
@@ -238,7 +255,39 @@ export function measureTargetView(args: {
   }
   let low_contrast: LowContrastNode[] = [];
   let opaque_background: string | null = null;
+  let control_count = 0;
+  const controls_seen: OutsideNode[] = [];
+  const small_text: SmallTextNode[] = [];
   if (args.backdrop !== null) {
+    const inView = (rect: DOMRect): boolean =>
+      rect.width > 0 && rect.height > 0 && rect.right > 0 && rect.bottom > 0 && rect.left < vw && rect.top < vh;
+    const tappable = document.querySelectorAll(
+      'button, a[href], [role="button"], [role="link"], input:not([type="hidden"]), select, textarea',
+    );
+    for (const el of Array.from(tappable)) {
+      // A control nested in another (a button inside a link) is one target.
+      if (!visible(el) || !inView(el.getBoundingClientRect()) || el.parentElement?.closest('button, a[href], [role="button"], [role="link"]')) continue;
+      control_count += 1;
+      if (controls_seen.length < args.limit) {
+        const label = (el.getAttribute("aria-label") ?? el.textContent ?? "").trim();
+        controls_seen.push({ selector: describe(el), text: label.slice(0, 60) });
+      }
+    }
+    const sized = new Set<Element>();
+    const runs = document.createTreeWalker(document.body ?? doc, NodeFilter.SHOW_TEXT);
+    for (let node = runs.nextNode(); node && small_text.length < args.limit; node = runs.nextNode()) {
+      const text = (node.textContent ?? "").trim();
+      const parent = node.parentElement;
+      if (!text || !parent || sized.has(parent) || !visible(parent)) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      if (!inView(range.getBoundingClientRect())) continue;
+      const px = Number.parseFloat(window.getComputedStyle(parent).fontSize);
+      if (Number.isFinite(px) && px < args.minFontPx - 0.25) {
+        sized.add(parent);
+        small_text.push({ selector: describe(parent), text: text.slice(0, 60), px: Math.round(px * 10) / 10 });
+      }
+    }
     // Resolve any CSS color (oklch, color-mix, named) to sRGB by painting it.
     const canvas = document.createElement("canvas");
     canvas.width = 1;
@@ -378,5 +427,15 @@ export function measureTargetView(args: {
     }
     low_contrast = low_contrast.slice(0, args.limit);
   }
-  return { scroll_x_px, scroll_y_px, outside, focused, low_contrast, opaque_background };
+  return {
+    scroll_x_px,
+    scroll_y_px,
+    outside,
+    focused,
+    low_contrast,
+    opaque_background,
+    control_count,
+    controls: controls_seen,
+    small_text,
+  };
 }

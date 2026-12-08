@@ -51,17 +51,23 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  /* Corner radii on the Muse web app's scale (4 to 32px) under Tailwind's
+     names: rounded-md for a row or menu item, rounded-lg for a field or a
+     card, rounded-2xl for a sheet, rounded-3xl for a dialog. */
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-2xl: 24px;
+  --radius-3xl: 32px;
 }
 
 :root {
   /* Light/dark and the accent come from Hatch. Do not install a separate
      theme picker. */
   color-scheme: light dark;
-  --radius: 12px;
+  --radius: 16px;
   --background: light-dark(var(--color-white), var(--color-neutral-950));
   --foreground: light-dark(var(--color-neutral-950), var(--color-neutral-50));
   --card: light-dark(var(--color-white), var(--color-neutral-900));

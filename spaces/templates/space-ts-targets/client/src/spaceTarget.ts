@@ -17,7 +17,9 @@
 export type SpaceTarget = "tv";
 export type SpaceView = "app" | "widget";
 // Approximate boxes: small ≈168×168, medium ≈360×168, large ≈360×360, and the
-// watch sizes ≈ small, fullscreen. Real hosts vary by a few pixels.
+// watch sizes ≈ small, fullscreen. Real hosts vary, and some never send
+// `small`, so a kit widget takes its size from the box it is drawn in
+// (`useWidgetSize` in ./widget-kit), not from this value.
 export type WidgetSize = "small" | "medium" | "large" | "watch" | "watch_round";
 
 const WIDGET_SIZES: readonly WidgetSize[] = ["small", "medium", "large", "watch", "watch_round"];
@@ -51,9 +53,9 @@ if (widgetSize) root.dataset.hatchSize = widgetSize;
 
 // The host paints a widget's surface and picks light or dark, so by default
 // the page is transparent and lets it show through. Prepended so a stylesheet
-// rule of the same specificity overrides it, e.g. in theme.css:
+// rule of the same specificity overrides it, e.g. in the artifact's stylesheet:
 //
-//   html[data-hatch-view="widget"] { --bg: #fff8e1; }
+//   html[data-hatch-view="widget"] { --bg: var(--surface); }
 if (spaceView === "widget") {
   const style = document.createElement("style");
   style.id = "hatch-widget-background";

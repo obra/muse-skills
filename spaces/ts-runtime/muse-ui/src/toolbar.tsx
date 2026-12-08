@@ -8,12 +8,12 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import type { IconGlyph } from "@hatch/space-sdk/icons";
 import { buttonClasses, iconButtonBox, iconButtonClasses } from "./button.js";
-import { Glyph } from "./glyph.js";
+import { Glyph, type IconSource } from "./glyph.js";
 import { BackGlyph } from "./glyphs.js";
 import { useSidebarLayout, type LeadingRanked } from "./layout-context.js";
 import { cx } from "./styles.js";
+import { withTooltip } from "./tooltip.js";
 import { Toolbar as BaseToolbar } from "@hatch/base-ui/toolbar";
 
 export type ToolbarProps = {
@@ -64,6 +64,14 @@ function orderLeading(leading: ReactNode): ReactNode[] {
  * safe-area insets itself, so use it instead of `SafeAreaTopScrim`, never with
  * it. Inside `Sidebar.Layout` on md and up it sits beside the sidebar, away
  * from the screen's start edge, so it drops the start inset there.
+ *
+ * @guidance The screen's top bar. `title` names the current view or selection,
+ * never the app; `leading` holds `Toolbar.Back` and `Sidebar.Toggle`; children
+ * are the trailing actions. Back navigation uses `Toolbar.Back`
+ * (icon-only), never a text "Back" link or a hand-made arrow. It pads for the
+ * top inset and replaces `SafeAreaTopScrim`. `Toolbar.Back` defaults to the
+ * English label "Back".
+ * @category Navigation
  */
 function ToolbarRoot({
   title,
@@ -108,7 +116,7 @@ export type ToolbarButtonProps = Omit<ComponentPropsWithRef<"button">, "children
   /** Accessible name; also the visible text when there is no icon or `showLabel` is set. */
   label: string;
   /** A glyph from `@space/icons`. With an icon and no `showLabel`, the button is icon-only. */
-  icon?: IconGlyph;
+  icon?: IconSource;
   showLabel?: boolean;
   /** `primary` fills the button with the accent color. */
   variant?: "plain" | "primary";
@@ -128,21 +136,21 @@ function ToolbarButton({
   ...rest
 }: ToolbarButtonProps): ReactElement {
   const iconOnly = icon != null && !showLabel;
-  return (
+  return withTooltip(
     <BaseToolbar.Button
       {...rest}
       type={type}
       aria-label={iconOnly ? label : undefined}
-      title={iconOnly ? label : undefined}
       className={
         iconOnly
-          ? iconButtonClasses({ variant, size: "36", className })
-          : buttonClasses({ variant, size: "36", leadingIcon: icon != null, className })
+          ? iconButtonClasses({ variant, size: "md", className })
+          : buttonClasses({ variant, size: "md", leadingIcon: icon != null, className })
       }
     >
-      {icon == null ? null : <Glyph glyph={icon} box={iconOnly ? iconButtonBox("36") : 20} className="m-0.5" />}
+      {icon == null ? null : <Glyph glyph={icon} box={iconOnly ? iconButtonBox("md") : 20} className="m-0.5" />}
       {iconOnly ? null : <span className="truncate">{label}</span>}
-    </BaseToolbar.Button>
+    </BaseToolbar.Button>,
+    iconOnly ? label : undefined,
   );
 }
 
@@ -156,19 +164,23 @@ export type ToolbarBackProps =
  * `href` renders a real link.
  */
 function ToolbarBack({ label = "Back", onClick, href }: ToolbarBackProps): ReactElement {
-  const className = iconButtonClasses({ variant: "plain", size: "36", className: "text-muted-foreground" });
-  const glyph = <Glyph glyph={BackGlyph} box={iconButtonBox("36")} className="m-0.5 rtl:-scale-x-100" />;
+  const className = iconButtonClasses({ variant: "plain", size: "md", className: "text-muted-foreground" });
+  const glyph = <Glyph glyph={BackGlyph} box={iconButtonBox("md")} className="m-0.5 rtl:-scale-x-100" />;
   if (href != null) {
     return (
-      <BaseToolbar.Link href={href} aria-label={label} title={label} className={className}>
-        {glyph}
-      </BaseToolbar.Link>
+      withTooltip(
+        <BaseToolbar.Link href={href} aria-label={label} className={className}>
+          {glyph}
+        </BaseToolbar.Link>,
+        label,
+      )
     );
   }
-  return (
-    <BaseToolbar.Button type="button" onClick={onClick} aria-label={label} title={label} className={className}>
+  return withTooltip(
+    <BaseToolbar.Button type="button" onClick={onClick} aria-label={label} className={className}>
       {glyph}
-    </BaseToolbar.Button>
+    </BaseToolbar.Button>,
+    label,
   );
 }
 (ToolbarBack as LeadingRanked).leadingRank = 0;

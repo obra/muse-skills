@@ -1,0 +1,846 @@
+/* Widget kit styles: the shape, type and colors every kit widget shares.
+   Imported by ./index.ts, so it loads with the kit and needs no line in
+   theme.css. Everything is scoped to the widget view; the app is untouched.
+
+   The page is transparent and the host paints the widget's standard surface,
+   light or dark. The widget draws in its Space's own colors: text, secondary
+   text, lines and accent come from the Space's theme (--text, --space-muted,
+   --space-border, --space-accent), which every template defines for light
+   and dark, with a neutral dark or light text as the fallback. A widget whose
+   design needs its own surface sets WidgetFrame's `surface`, which paints the
+   Space's surface (--space-surface) behind it.
+
+   Level colors (ok, warn, alert) use the palette the templates share (UM in
+   Muse Spaces, Tailwind otherwise) through the same --color-* names, with
+   Tailwind's values as the fallback. Recolor a widget by overriding these
+   variables in your own stylesheet under the same selector, never by editing
+   this file. */
+
+html[data-hatch-view="widget"] {
+  /* Tailwind's names with Hatch's values: the corner and type scales the
+     Muse theme and @hatch/muse-ui use, set here for the widget view so the
+     kit and any Tailwind class in a widget (rounded-xl, text-sm) agree in
+     every template. Spacing is Tailwind's 4px step (--spacing). */
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-2xl: 24px;
+  --radius-3xl: 32px;
+  --text-caption-2: 11px;
+  --text-caption-2--line-height: 13px;
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-footnote: 13px;
+  --text-footnote--line-height: 18px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-subheadline-large: 15px;
+  --text-subheadline-large--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 22px;
+  --text-lg: 18px;
+  --text-lg--line-height: 26px;
+  --text-title-2-medium: 22px;
+  --text-title-2-medium--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 29px;
+  --text-3xl: 30px;
+  --text-3xl--line-height: 34px;
+  --text-4xl: 34px;
+  --text-4xl--line-height: 40px;
+  --text-5xl: 48px;
+  --text-5xl--line-height: 52px;
+
+  /* Hosts round the widget's corners at rounded-3xl (32px) and keep a
+     spacing-3 (12px) margin; the top margin is spacing-4 (16px), because the
+     iOS widget draws its menu button across the top 16pt. Containers (a photo, a panel, a button) and
+     charts sit at the margin, rounded at rounded-xl (20px) so their corners
+     stay concentric. Content always sits further in than its container:
+     text sits spacing-6 (24px) from the widget's edge, spacing-3 inside a
+     container at the margin, and spacing-6 inside a photo that runs off the
+     edges, whose edges are the widget's. */
+  --widget-space: var(--spacing, 4px);
+  --widget-radius: var(--radius-3xl);
+  --widget-margin: calc(var(--widget-space) * 3);
+  --widget-margin-top: calc(var(--widget-space) * 4);
+  --widget-inner-radius: var(--radius-xl);
+  --widget-text-inset: calc(var(--widget-space) * 3);
+  --widget-gap: calc(var(--widget-space) * 2);
+
+  /* The Space's colors, falling back to a neutral dark or light text.
+     Panels, chips and the secondary button are the text color at low
+     opacity, so they follow whatever the text is. */
+  --widget-fg: var(--text, light-dark(#1d1b20, #ffffff));
+  --widget-dim: var(--space-muted, var(--dim, light-dark(#5a5660, rgb(255 255 255 / 0.78))));
+  --widget-tertiary: color-mix(in srgb, var(--widget-fg) 50%, transparent);
+  --widget-line: var(--space-border, color-mix(in srgb, var(--widget-fg) 12%, transparent));
+  --widget-panel: color-mix(in srgb, var(--widget-fg) 6%, transparent);
+  --widget-chip: color-mix(in srgb, var(--widget-fg) 10%, transparent);
+  /* Marks, rings, bars and the primary button. */
+  --widget-accent: var(--space-accent, var(--accent, var(--widget-fg)));
+  --widget-primary: var(--widget-accent);
+  --widget-on-primary: var(--primary-foreground, light-dark(#ffffff, #1d1b20));
+  --widget-secondary: var(--widget-chip);
+  --widget-on-secondary: var(--widget-fg);
+  --widget-faint: var(--widget-chip);
+
+  /* Levels. */
+  --widget-ok: light-dark(
+    var(--color-emerald-600, oklch(59.6% 0.145 163.225)),
+    var(--color-emerald-400, oklch(76.5% 0.177 163.223))
+  );
+  --widget-warn: light-dark(
+    var(--color-amber-600, oklch(66.6% 0.179 58.318)),
+    var(--color-amber-400, oklch(82.8% 0.189 84.429))
+  );
+  --widget-alert: light-dark(
+    var(--color-red-600, oklch(57.7% 0.245 27.325)),
+    var(--color-red-400, oklch(70.4% 0.191 22.216))
+  );
+  --widget-neutral: light-dark(
+    var(--color-slate-400, oklch(70.4% 0.04 256.788)),
+    var(--color-slate-500, oklch(55.4% 0.046 257.417))
+  );
+}
+
+/* The host's light or dark, not the device setting. */
+html[data-hatch-view="widget"][data-hatch-color-scheme="light"] {
+  color-scheme: light;
+}
+html[data-hatch-view="widget"][data-hatch-color-scheme="dark"] {
+  color-scheme: dark;
+}
+
+html[data-hatch-view="widget"][data-hatch-size="watch"],
+html[data-hatch-view="widget"][data-hatch-size="watch_round"] {
+  --widget-gap: var(--widget-space);
+  --widget-margin-top: var(--widget-margin);
+}
+
+/* The Space's own surface behind the widget, for a design that needs one. */
+.widget-frame[data-widget-surface="true"] {
+  background: var(--space-surface, var(--surface, light-dark(#ffffff, #1c1c1e)));
+}
+
+/* Type roles on the scale above, by Tailwind's name where it has one:
+   value-large text-5xl, value text-3xl, stat title-2-medium, prompt text-lg,
+   title and lead text-base, message subheadline-large, body and subtitle
+   text-sm, note, name and tag footnote, caption text-xs, eyebrow caption-2;
+   nothing is under 11px. Values use weight 500 and tabular figures so a
+   changing number does not shift. */
+.widget-value-large {
+  font-size: var(--text-5xl);
+  line-height: var(--text-5xl--line-height);
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.widget-value {
+  font-size: var(--text-3xl);
+  line-height: var(--text-3xl--line-height);
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  font-variant-numeric: tabular-nums;
+}
+.widget-stat {
+  font-size: var(--text-title-2-medium);
+  line-height: var(--text-title-2-medium--line-height);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+}
+.widget-prompt {
+  font-size: var(--text-lg);
+  line-height: var(--text-lg--line-height);
+  font-weight: 500;
+}
+.widget-title {
+  font-size: var(--text-base);
+  line-height: var(--text-base--line-height);
+  font-weight: 400;
+}
+.widget-lead {
+  font-size: var(--text-base);
+  line-height: var(--text-base--line-height);
+  font-weight: 400;
+}
+.widget-lead strong,
+.widget-message strong {
+  font-weight: 500;
+}
+.widget-message {
+  font-size: var(--text-subheadline-large);
+  line-height: var(--text-subheadline-large--line-height);
+  font-weight: 500;
+}
+.widget-name {
+  font-size: var(--text-footnote);
+  line-height: var(--text-footnote--line-height);
+  font-weight: 600;
+}
+.widget-subtitle {
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+  font-weight: 400;
+  color: var(--widget-dim);
+}
+.widget-body {
+  font-size: var(--text-sm);
+  line-height: var(--text-sm--line-height);
+  font-weight: 400;
+}
+.widget-note {
+  font-size: var(--text-footnote);
+  line-height: var(--text-footnote--line-height);
+  font-weight: 400;
+}
+.widget-caption {
+  font-size: var(--text-xs);
+  line-height: var(--text-xs--line-height);
+  font-weight: 400;
+  color: var(--widget-dim);
+}
+.widget-eyebrow {
+  font-size: var(--text-caption-2);
+  line-height: var(--text-caption-2--line-height);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.widget-dim {
+  color: var(--widget-dim);
+}
+.widget-tertiary {
+  color: var(--widget-tertiary);
+}
+/* A level's color, on text (a value, a pill) or a bar. */
+[data-tone="accent"] {
+  --widget-tone: var(--widget-accent);
+}
+[data-tone="ok"] {
+  --widget-tone: var(--widget-ok);
+}
+[data-tone="warn"] {
+  --widget-tone: var(--widget-warn);
+}
+[data-tone="alert"] {
+  --widget-tone: var(--widget-alert);
+}
+[data-tone="neutral"] {
+  --widget-tone: var(--widget-neutral);
+}
+.widget-toned[data-tone] {
+  color: var(--widget-tone);
+}
+.widget-truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.widget-clamp-2,
+.widget-clamp-3,
+.widget-clamp-4 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-width: 0;
+}
+.widget-clamp-2 {
+  -webkit-line-clamp: 2;
+}
+.widget-clamp-3 {
+  -webkit-line-clamp: 3;
+}
+.widget-clamp-4 {
+  -webkit-line-clamp: 4;
+}
+
+/* Frame: fills the box the host gave it, keeps the margin, never scrolls. */
+.widget-frame {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--widget-gap);
+  padding: var(--widget-margin-top) var(--widget-margin) var(--widget-margin);
+  overflow: hidden;
+  color: var(--widget-fg);
+  text-align: start;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+  /* Which sides of the content touch the widget's rounded edge; a region
+     beside a picture clears the side that faces it. */
+  --widget-inset-start: var(--widget-text-inset);
+  --widget-inset-end: var(--widget-text-inset);
+}
+/* A round watch clips the corners: keep content inside the inscribed square. */
+.widget-frame[data-widget-size="watch_round"] {
+  padding: 14.6%;
+  text-align: center;
+  --widget-inset-start: 0px;
+  --widget-inset-end: 0px;
+}
+.widget-frame[data-widget-size="watch_round"] .widget-row,
+.widget-frame[data-widget-size="watch_round"] .widget-value-line {
+  justify-content: center;
+}
+
+/* Text against the widget's edge sits further in than pictures and buttons. */
+.widget-text {
+  padding-inline: var(--widget-inset-start) var(--widget-inset-end);
+}
+.widget-text-start {
+  padding-inline-start: var(--widget-inset-start);
+}
+.widget-text-end {
+  padding-inline-end: var(--widget-inset-end);
+}
+
+.widget-row {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--widget-space) * 1.5);
+  min-width: 0;
+}
+.widget-column {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.widget-fill {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+.widget-split {
+  display: flex;
+  flex: 1 1 0;
+  gap: var(--widget-margin);
+  min-width: 0;
+  min-height: 0;
+}
+.widget-split > * {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+/* Side by side, only the outer sides touch the widget's edge. */
+.widget-split > :first-child {
+  --widget-inset-end: 0px;
+}
+.widget-split > :last-child {
+  --widget-inset-start: 0px;
+}
+.widget-divider {
+  flex: none;
+  height: 1px;
+  background: var(--widget-line);
+}
+
+/* An icon's box (20px, or 24px in a round button), with the glyph painted at
+   three quarters of it, as the Muse web app and @hatch/muse-ui draw icons:
+   XMDS glyphs fill their viewBox edge to edge. */
+.widget-glyph {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--widget-space) * 5);
+  height: calc(var(--widget-space) * 5);
+}
+.widget-glyph[data-box="24"] {
+  width: calc(var(--widget-space) * 6);
+  height: calc(var(--widget-space) * 6);
+}
+.widget-glyph > svg {
+  flex: none;
+  width: 75%;
+  height: 75%;
+}
+
+/* The unit drops under the number when the two don't fit on one line. */
+.widget-value-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: calc(var(--widget-space) * 1);
+  min-width: 0;
+}
+.widget-value-line > :first-child {
+  max-width: 100%;
+}
+
+/* List rows. */
+.widget-list {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.widget-list-row {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--widget-space) * 2);
+  min-width: 0;
+  padding: calc(var(--widget-space) * 1.25) 0;
+  border-top: 1px solid var(--widget-line);
+}
+.widget-list-row:first-child {
+  border-top: 0;
+}
+.widget-list-row[data-done="true"] .widget-list-title {
+  color: var(--widget-dim);
+  text-decoration: line-through;
+}
+.widget-list-mark {
+  flex: none;
+  width: calc(var(--widget-space) * 2);
+  height: calc(var(--widget-space) * 2);
+  border-radius: calc(infinity * 1px);
+  background: var(--widget-accent);
+}
+.widget-list-row[data-done="true"] .widget-list-mark {
+  background: var(--widget-chip);
+}
+.widget-list-more {
+  padding-inline-start: calc(var(--widget-space) * 4);
+}
+
+/* Progress bar. */
+.widget-bar {
+  position: relative;
+  height: calc(var(--widget-space) * 2);
+  border-radius: calc(infinity * 1px);
+  background: var(--widget-chip);
+  overflow: hidden;
+}
+.widget-bar > span {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  border-radius: inherit;
+  background: var(--widget-accent);
+}
+
+/* Ring: the number sits in the middle of the arc. */
+.widget-ring {
+  position: relative;
+  flex: none;
+  aspect-ratio: 1;
+  max-height: 100%;
+  max-width: 100%;
+}
+.widget-ring > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+.widget-ring-track {
+  fill: none;
+  stroke: var(--widget-chip);
+}
+.widget-ring-arc {
+  fill: none;
+  stroke: var(--widget-accent);
+  stroke-linecap: round;
+}
+.widget-ring-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+/* Bars: one column per period, the current one strongest. There is no track
+   behind a bar, so an empty period reads as empty, not as a full grey bar; a
+   zero shows as a short stub on the baseline. Columns keep a bar's width, so a
+   few periods sit at the start instead of spreading across the widget; many
+   (dense) narrow to fit. */
+.widget-bars {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: calc(var(--widget-space) * 1);
+  min-height: 0;
+}
+.widget-bars-plot,
+.widget-bars-labels {
+  display: flex;
+  gap: calc(var(--widget-space) * 1.5);
+  min-width: 0;
+}
+.widget-bars-plot {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 0;
+}
+.widget-bars[data-dense="true"] .widget-bars-plot,
+.widget-bars[data-dense="true"] .widget-bars-labels {
+  gap: calc(var(--widget-space) * 0.75);
+}
+.widget-bars-column,
+.widget-bars-labels > span {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: calc(var(--widget-space) * 10);
+}
+.widget-bars[data-dense="true"] .widget-bars-column,
+.widget-bars[data-dense="true"] .widget-bars-labels > span {
+  max-width: none;
+}
+.widget-bars-column {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  min-height: 0;
+}
+.widget-bars-labels > span {
+  text-align: center;
+}
+.widget-bars-column > span {
+  width: 100%;
+  max-width: calc(var(--widget-space) * 6);
+  min-height: 3px;
+  border-radius: 5px;
+  background: var(--widget-accent);
+  opacity: 0.45;
+}
+.widget-bars[data-dense="true"] .widget-bars-column > span {
+  border-radius: 3px;
+}
+.widget-bars-column[data-current="true"] > span {
+  opacity: 1;
+}
+.widget-bars-column > span[data-tone] {
+  background: var(--widget-tone);
+  opacity: 1;
+}
+.widget-bars-column > span[data-empty="true"] {
+  background: var(--widget-chip);
+  opacity: 1;
+}
+.widget-bars-threshold {
+  position: absolute;
+  inset-inline: 0;
+  border-top: 1.5px dashed var(--widget-dim);
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+.widget-sparkline {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: visible;
+}
+.widget-sparkline-line {
+  fill: none;
+  stroke: var(--widget-accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+.widget-sparkline-area {
+  fill: var(--widget-accent);
+  opacity: 0.12;
+  stroke: none;
+}
+
+/* Action: a widget's control, a real button 40px tall and fully rounded. It
+   takes a role, not a color: the primary is the action, in the Space's
+   accent; the secondary is the way to pass. */
+.widget-actions {
+  display: flex;
+  flex: none;
+  gap: calc(var(--widget-space) * 2);
+  min-width: 0;
+}
+.widget-actions > .widget-action {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+/* A round icon button keeps its 40px circle; a row of only those sits at
+   the end, where a thumb finds it. */
+.widget-actions > .widget-action[data-shape="circle"] {
+  flex: none;
+}
+.widget-actions:not(:has(> .widget-action:not([data-shape="circle"]))) {
+  justify-content: flex-end;
+}
+.widget-action {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--widget-space) * 1.5);
+  height: calc(var(--widget-space) * 10);
+  padding: 0 calc(var(--widget-space) * 4);
+  border-radius: calc(infinity * 1px);
+  background: var(--widget-primary);
+  color: var(--widget-on-primary);
+  font-size: var(--text-subheadline-large);
+  line-height: var(--text-subheadline-large--line-height);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.widget-action[data-kind="secondary"] {
+  background: var(--widget-secondary);
+  color: var(--widget-on-secondary);
+  font-weight: 500;
+}
+.widget-action[data-shape="circle"] {
+  width: calc(var(--widget-space) * 10);
+  padding: 0;
+}
+.widget-action[aria-busy="true"],
+.widget-action:disabled {
+  opacity: 0.5;
+}
+.widget-action > svg {
+  width: calc(var(--widget-space) * 4.5);
+  height: calc(var(--widget-space) * 4.5);
+}
+
+/* Media: a photo of what the widget is about, with its name on a scrim. */
+.widget-media {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  border-radius: var(--widget-inner-radius);
+  background: var(--widget-panel);
+  color: var(--widget-fg);
+}
+.widget-media[data-corner="small"] {
+  border-radius: var(--radius-md);
+}
+.widget-media > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.widget-media[data-loaded="true"] {
+  color: #ffffff;
+}
+.widget-media[data-loaded="true"][data-scrim="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top, rgb(0 0 0 / 0.62), rgb(0 0 0 / 0.18) 55%, rgb(0 0 0 / 0) 75%);
+}
+.widget-media-title {
+  font-size: var(--text-subheadline-large);
+  line-height: var(--text-subheadline-large--line-height);
+  font-weight: 600;
+}
+.widget-media-text {
+  position: absolute;
+  inset-inline: var(--widget-margin);
+  bottom: calc(var(--widget-space) * 2.5);
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+/* A gradient scrim for text a widget sets on a photo itself: a caption box
+   at the photo's bottom (or top), dark at the edge and fading to clear above
+   the text, with the text in white at the container inset. The photo's box
+   needs position: relative. */
+.widget-scrim {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: calc(var(--widget-space) * 10) var(--widget-margin) var(--widget-margin);
+  background: linear-gradient(to top, rgb(0 0 0 / 0.65), rgb(0 0 0 / 0.3) 55%, rgb(0 0 0 / 0));
+  color: #ffffff;
+  --widget-fg: #ffffff;
+  --widget-dim: rgb(255 255 255 / 0.84);
+  --widget-tertiary: rgb(255 255 255 / 0.64);
+}
+.widget-scrim[data-edge="top"] {
+  top: 0;
+  bottom: auto;
+  padding: var(--widget-margin) var(--widget-margin) calc(var(--widget-space) * 10);
+  background: linear-gradient(to bottom, rgb(0 0 0 / 0.55), rgb(0 0 0 / 0.2) 55%, rgb(0 0 0 / 0));
+}
+
+/* A photo off the widget's edges: the host's rounded corners clip it, so it
+   has none of its own. */
+.widget-media[data-bleed] {
+  border-radius: 0;
+}
+.widget-media[data-bleed="start"] {
+  margin-top: calc(-1 * var(--widget-margin-top));
+  margin-bottom: calc(-1 * var(--widget-margin));
+  margin-inline-start: calc(-1 * var(--widget-margin));
+  align-self: stretch;
+}
+.widget-media[data-bleed="top"] {
+  margin-top: calc(-1 * var(--widget-margin-top));
+  margin-inline: calc(-1 * var(--widget-margin));
+  /* The detail under it starts a full margin below, as at a widget's edge. */
+  margin-bottom: calc(var(--widget-margin) - var(--widget-gap));
+}
+/* A photo off the edges is a container at the widget's edge, so what is on it
+   sits 24px inside it on every side, as text sits 24px from the edge of a
+   widget. */
+.widget-media[data-bleed] > .widget-media-text {
+  inset-inline: calc(var(--widget-margin) + var(--widget-text-inset));
+  bottom: calc(var(--widget-margin) + var(--widget-text-inset));
+}
+/* Beside a photo off the edges, the detail is the rest of the widget and
+   keeps the standard text inset on the side that faces the photo too. */
+.widget-split[data-bleed] > :last-child {
+  --widget-inset-start: var(--widget-text-inset);
+}
+.widget-media[data-bleed="full"] {
+  position: absolute;
+  inset: 0;
+}
+.widget-media[data-bleed="full"][data-loaded="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(to bottom, rgb(0 0 0 / 0.4), rgb(0 0 0 / 0) 34%),
+    linear-gradient(to top, rgb(0 0 0 / 0.72), rgb(0 0 0 / 0.35) 50%, rgb(0 0 0 / 0) 72%);
+}
+/* Content over a full-bleed photo: 24px inside it on every side (charts too,
+   since the photo is their container), white on the scrim whatever the
+   Space's colors, with level colors in their dark shades. Levels are defined
+   again here so they resolve for this color-scheme, not the host's. */
+.widget-over-photo {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  min-height: 0;
+  padding: var(--widget-text-inset);
+  /* 24px from the photo's top edge too, under the frame's taller top margin. */
+  padding-top: calc(var(--widget-margin) + var(--widget-text-inset) - var(--widget-margin-top));
+  --widget-inset-start: 0px;
+  --widget-inset-end: 0px;
+  color-scheme: dark;
+  color: #ffffff;
+  --widget-fg: #ffffff;
+  --widget-dim: rgb(255 255 255 / 0.84);
+  --widget-tertiary: rgb(255 255 255 / 0.64);
+  --widget-line: rgb(255 255 255 / 0.28);
+  --widget-panel: rgb(255 255 255 / 0.14);
+  --widget-chip: rgb(255 255 255 / 0.2);
+  --widget-faint: rgb(255 255 255 / 0.2);
+  --widget-accent: #ffffff;
+  --widget-primary: #ffffff;
+  --widget-on-primary: #1d1b20;
+  --widget-secondary: rgb(255 255 255 / 0.22);
+  --widget-on-secondary: #ffffff;
+  --widget-ok: var(--color-emerald-400, oklch(76.5% 0.177 163.223));
+  --widget-warn: var(--color-amber-400, oklch(82.8% 0.189 84.429));
+  --widget-alert: var(--color-red-400, oklch(70.4% 0.191 22.216));
+  --widget-neutral: var(--color-slate-400, oklch(70.4% 0.04 256.788));
+}
+/* Until the photo loads (or when it fails), the content keeps the widget's own
+   colors over the panel the photo leaves. */
+.widget-media[data-bleed="full"]:not([data-loaded="true"]) + .widget-over-photo {
+  color-scheme: inherit;
+  color: var(--widget-fg);
+  --widget-fg: inherit;
+  --widget-dim: inherit;
+  --widget-tertiary: inherit;
+  --widget-line: inherit;
+  --widget-panel: inherit;
+  --widget-chip: inherit;
+  --widget-faint: inherit;
+  --widget-accent: inherit;
+  --widget-primary: inherit;
+  --widget-on-primary: inherit;
+  --widget-secondary: inherit;
+  --widget-on-secondary: inherit;
+  --widget-ok: inherit;
+  --widget-warn: inherit;
+  --widget-alert: inherit;
+  --widget-neutral: inherit;
+}
+.widget-media[data-loaded="true"] + .widget-over-photo .widget-toned[data-tone] {
+  color: #ffffff;
+}
+.widget-media[data-loaded="true"] + .widget-over-photo .widget-pill {
+  background: rgb(0 0 0 / 0.45);
+}
+/* Pill: a level in a word or two beside the number it describes. */
+.widget-pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  max-width: 100%;
+  padding: calc(var(--widget-space) * 0.75) calc(var(--widget-space) * 2.5);
+  border-radius: calc(infinity * 1px);
+  background: color-mix(in srgb, var(--widget-tone, var(--widget-fg)) 14%, transparent);
+  color: var(--widget-tone, var(--widget-fg));
+  font-size: var(--text-footnote);
+  line-height: var(--text-footnote--line-height);
+  font-weight: 600;
+  white-space: nowrap;
+}
+/* Tag: an eyebrow in a chip ("FINAL", "LIVE", "boarding in 40 m"). */
+.widget-tag {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  max-width: 100%;
+  padding: calc(var(--widget-space) * 0.75) calc(var(--widget-space) * 2);
+  border-radius: calc(infinity * 1px);
+  background: var(--widget-chip);
+  white-space: nowrap;
+}
+.widget-tag[data-tone] {
+  background: color-mix(in srgb, var(--widget-tone) 16%, transparent);
+  color: var(--widget-tone);
+}
+
+/* Note: one line of why, with a mark and a bold lead. */
+.widget-why {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(var(--widget-space) * 1.5);
+  min-width: 0;
+}
+
+.widget-why strong {
+  font-weight: 600;
+}
+
+.widget-placeholder {
+  border-radius: var(--radius-xs);
+  background: var(--widget-chip);
+  color: transparent;
+}

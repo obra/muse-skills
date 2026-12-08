@@ -1,8 +1,7 @@
 /** (c) Meta Platforms, Inc. and affiliates. Confidential and proprietary. */
 import { createContext, useContext, useState, type ReactElement, type ReactNode } from "react";
-import type { IconGlyph } from "@hatch/space-sdk/icons";
 import { cx, ELEVATION_1 } from "./styles.js";
-import { Glyph } from "./glyph.js";
+import { Glyph, type IconSource } from "./glyph.js";
 
 type TabBarState = { selected: string | undefined; select: (value: string) => void; showLabels: boolean };
 
@@ -25,6 +24,11 @@ export type TabBarProps = {
  * A bottom tab bar after the Muse mobile app's: equal-width icon tabs on the
  * page background with a soft shadow. The selected tab is drawn in the
  * foreground color and marked `aria-current="page"`.
+ *
+ * @guidance Bottom navigation between an app's top-level sections, two to five
+ * `TabBar.Item` children with an `icon` and a `label`. It pads for the bottom
+ * inset and reserves its height. For views within one screen, use `Tabs`.
+ * @category Navigation
  */
 function TabBarRoot({
   value,
@@ -67,7 +71,7 @@ function TabBarRoot({
 export type TabBarItemProps = {
   value: string;
   /** A glyph from `@space/icons`. */
-  icon: IconGlyph;
+  icon: IconSource;
   /** Accessible name, and the visible label with `showLabels`. */
   label: string;
   onClick?: () => void;
@@ -89,7 +93,7 @@ function TabBarItem({ value, icon, label, onClick, disabled }: TabBarItemProps):
         onClick?.();
       }}
       className={cx(
-        "flex h-13 min-w-0 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-xl outline-none select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-default disabled:opacity-50",
+        "flex h-13 min-w-0 flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-[12px] select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 enabled:hover:bg-foreground/5 enabled:active:bg-foreground/10 dark:enabled:hover:bg-foreground/12 dark:enabled:active:bg-foreground/18",
         isSelected ? "text-foreground" : "text-muted-foreground",
       )}
     >

@@ -1,7 +1,7 @@
 {
   "name": "@hatch/muse-ui",
-  "version": "0.1.0",
-  "description": "Button, icon button, dialog, menu, toolbar, tab bar and sidebar for Muse-template Spaces, built on @hatch/base-ui and styled with the template's semantic roles.",
+  "version": "0.2.0",
+  "description": "Controls, form fields, overlays, navigation and display components for Muse-template Spaces, built on @hatch/base-ui and styled with the template's semantic roles.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -15,7 +15,8 @@
   "files": [
     "dist/",
     "package.json",
-    "README.md"
+    "README.md",
+    "GUIDANCE.md"
   ],
   "peerDependencies": {
     "@hatch/base-ui": "0.1.0",

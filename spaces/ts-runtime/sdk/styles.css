@@ -28,6 +28,41 @@ html canvas {
   height: revert-layer;
 }
 
+/* Interaction defaults. Tailwind v4's preflight leaves buttons on the arrow
+ * cursor, and most generated Spaces never set one, so controls read as plain
+ * text on desktop. The rules sit in Tailwind's `base` layer with zero
+ * specificity: any utility or rule a Space writes wins. Hover and press tint a
+ * control with its own text colour through `background-image`, so its own
+ * background stays as written; hover applies only where the pointer can hover,
+ * so a tap on a phone leaves no stuck tint. The daemon injects the same rules
+ * into every page it renders (`SPACE_BASE_STYLE` in `render_document.rs`). */
+@layer base {
+  :where(button, [role="button"], [role="tab"], [role="menuitem"], [role="option"],
+    [role="switch"], [role="checkbox"], [role="radio"], a[href], summary, select,
+    input:is([type="checkbox"], [type="radio"], [type="file"], [type="range"],
+      [type="color"], [type="submit"], [type="button"], [type="reset"])) {
+    cursor: pointer;
+  }
+  :where(:disabled, [aria-disabled="true"]) {
+    cursor: not-allowed;
+  }
+  @media (hover: hover) {
+    :where(button, [role="button"], [role="tab"], [role="menuitem"], [role="option"]):where(:hover:not(:disabled, [aria-disabled="true"])) {
+      background-image: linear-gradient(color-mix(in srgb, currentColor 9%, transparent), color-mix(in srgb, currentColor 9%, transparent));
+    }
+  }
+  :where(button, [role="button"], [role="tab"], [role="menuitem"], [role="option"]):where(:active:not(:disabled, [aria-disabled="true"])) {
+    background-image: linear-gradient(color-mix(in srgb, currentColor 16%, transparent), color-mix(in srgb, currentColor 16%, transparent));
+  }
+  :where(:focus-visible) {
+    outline: 2px solid var(--space-accent, var(--accent, Highlight));
+    outline-offset: 2px;
+  }
+  :where(body) {
+    overflow-wrap: break-word;
+  }
+}
+
 [data-generated-space-root] {
   inset: 0;
   overflow: auto;
@@ -50,6 +85,53 @@ html canvas {
   padding-bottom: var(--hatch-space-bottom-padding);
   background: var(--bg, #f4f7fb);
   color: var(--text, #0f172a);
+}
+
+/* A `OneScreen` (sdk/src/client/one-screen.ts) already ends at the top of the
+ * host's bottom bar, so the root pads only by that bar: a page that is just the
+ * column does not scroll, and anything outside it can still scroll clear. */
+.hatch-space-root[data-hatch-space-root]:has([data-hatch-one-screen]) {
+  min-height: 100%;
+  min-height: 100dvh;
+  padding-bottom: max(
+    var(--bottom-padding, 0px),
+    var(--twsa-safe-area-inset-bottom, 0px)
+  );
+}
+
+[data-hatch-one-screen] > :not([data-hatch-one-screen-fill]) {
+  flex-shrink: 0;
+}
+
+/* The column already ends above the host's bar, so `pb-safe` on it or inside
+ * it would reserve the bar twice and leave an empty band. CSS can't select by
+ * computed position, so `pb-safe` stays on an element with a `fixed` or
+ * `absolute` class or an inline position, on a `<dialog>` or popover (the
+ * browser positions both), and inside any of them, even one outside the
+ * column, such as muse-ui's TabBar or a `fixed inset-0` shell; a bar fixed by
+ * the Space's own CSS class loses it. */
+[data-hatch-one-screen].pb-safe,
+[data-hatch-one-screen]
+  .pb-safe:not(
+    [class*="fixed"],
+    [class*="absolute"],
+    [style*="position"],
+    dialog,
+    [popover],
+    [class*="fixed"] *,
+    [class*="absolute"] *,
+    [style*="position"] *,
+    dialog *,
+    [popover] *
+  ) {
+  padding-bottom: 0;
+}
+
+/* The column's inline height is the viewport's, so a `OneScreen` inside
+ * another one's fill is capped to that fill and its rows stay above the outer
+ * column's rows. */
+[data-hatch-one-screen-fill] [data-hatch-one-screen] {
+  max-height: 100%;
 }
 
 @media (prefers-color-scheme: dark) {
