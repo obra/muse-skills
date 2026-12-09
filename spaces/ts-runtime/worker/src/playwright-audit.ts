@@ -166,6 +166,7 @@ import {
   observeNodes,
   pollSdkIdle,
   shiftTimeScript,
+  undrawnTapPlaces,
   type ClippedNode,
   type SettleResult,
   type UnreachableControl,
@@ -208,10 +209,10 @@ export function confirmTransientUnreachable(
   first: UnreachableControl[],
   second: UnreachableControl[],
 ): UnreachableControl[] {
-  const key = (u: UnreachableControl) => `${u.reason} ${u.name}`;
-  const confirmed = new Set(second.map(key));
-  return first.filter((u) => confirmed.has(key(u)));
+  const confirmed = new Set(second.map(unreachableKey));
+  return first.filter((u) => confirmed.has(unreachableKey(u)));
 }
+const unreachableKey = (u: UnreachableControl) => `${u.reason} ${u.name}`;
 
 // Page-level horizontal overflow above this many CSS px at the 390px mobile
 // viewport is treated as a layout defect. A couple of px absorbs sub-pixel
@@ -1268,7 +1269,14 @@ interface AuditDiagnostics {
   // and when the probe threw or timed out, which the flag below then says.
   mobile_overflow_px?: number;
   mobile_overflow_probe_failed?: true;
+  // The phone pass's last walk, absent when the phone list was empty: the
+  // controls it cleared, the ones it kept because their tap place draws nothing
+  // or was not photographed, and whether the walk failed (the list then stands).
+  tap_cleared?: number;
+  tap_undrawn?: number;
+  tap_walk_failed?: boolean;
 }
+type TapDiagnostics = Pick<AuditDiagnostics, "tap_cleared" | "tap_undrawn" | "tap_walk_failed">;
 
 // Cap how many blocked URLs we keep so a runaway Space can't bloat the
 // report. The first N are usually enough to diagnose what was blocked.
@@ -3310,6 +3318,7 @@ async function captureViewport(
   // shared browser is reused (the launch cost is attributed once in runAudit).
   launch_ms: number;
   quality_telemetry: ViewportQualityTelemetry | null;
+  tap_diagnostics: TapDiagnostics;
 }> {
   let browser: Browser;
   let ownsBrowser = false;
@@ -3521,6 +3530,33 @@ async function captureViewport(
     if (captureTransportFailed) {
       throw new AuditNavigationError(null, "capture_transport");
     }
+    let tap_diagnostics: TapDiagnostics = {};
+    if (isMobile && unreachable_controls.length > 0) {
+      // Only the phone list fails an audit. Before it does, a last walk asks
+      // where a tap would land and leaves out the controls a tap operates,
+      // unless nothing is drawn where the tap goes. This scrolls the page and
+      // hides tap places, so it runs after everything this pass records.
+      probeWindowActive = true;
+      // The landscape probe resizes this page and its restore can miss its
+      // 250 ms, and the walk's answers hold only at phone size.
+      const last = await page
+        .setViewportSize(viewport)
+        .then(() => observeNodes(page, true))
+        .catch(() => null);
+      tap_diagnostics = { tap_cleared: 0, tap_undrawn: 0, tap_walk_failed: last === null };
+      if (last !== null) {
+        const undrawn = await undrawnTapPlaces(page, last);
+        // Only what the tap question cleared leaves the list. A control this
+        // walk merely does not report stays: the probes resized the page, and
+        // a page that picks its layout in script may not have redrawn it yet.
+        const kept = new Set([...last.unreachable, ...undrawn].map(unreachableKey));
+        const cleared = new Set((last.tap_operated ?? []).map(unreachableKey).filter((k) => !kept.has(k)));
+        const reported = unreachable_controls.length;
+        unreachable_controls = unreachable_controls.filter((u) => !cleared.has(unreachableKey(u)));
+        tap_diagnostics.tap_cleared = reported - unreachable_controls.length;
+        tap_diagnostics.tap_undrawn = undrawn.length;
+      }
+    }
     await context.close();
     return {
       screenshot_path: screenshotPath,
@@ -3540,6 +3576,7 @@ async function captureViewport(
       color_scheme,
       launch_ms,
       quality_telemetry,
+      tap_diagnostics,
     };
   } catch (error) {
     if (captureTransportFailed) {
@@ -3759,6 +3796,7 @@ async function runAudit(args: CliArgs): Promise<AuditReport> {
   // Orphan-leak guard: whatever happens below (including an unexpected throw
   // from a viewport pass), the single shared browser is always closed once.
   let concurrentViewportsRan = false;
+  let tapDiagnostics: TapDiagnostics = {};
   try {
     // Desktop is the authoritative pass (image/text scan + nav_status); mobile
     // is a screenshot-only side check plus the overflow probe. Each is its own
@@ -3867,6 +3905,7 @@ async function runAudit(args: CliArgs): Promise<AuditReport> {
           args.mobileScale,
         );
         mobileQuality = mobile.quality_telemetry;
+        tapDiagnostics = mobile.tap_diagnostics;
         report.viewports.mobile.screenshot_path = mobile.screenshot_path;
         report.mobile_layout = mobile.mobile_layout;
         report.horizontal_scrollers = mobile.horizontal_scrollers;
@@ -4042,6 +4081,7 @@ async function runAudit(args: CliArgs): Promise<AuditReport> {
       ? undefined
       : report.mobile_layout?.overflow_px,
     mobile_overflow_probe_failed: mobileOverflowProbeFailed || undefined,
+    ...tapDiagnostics,
   };
   logAuditEvent("done", {
     ok: report.ok,

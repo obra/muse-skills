@@ -15,7 +15,8 @@ PDF="$1"
 HTML="$2"
 OUT="$3"
 
-for cmd in python3 pdfinfo pdftoppm awk; do
+SANDBOX=/opt/hatch/bin/run-sandboxed
+for cmd in python3 pdfinfo pdftoppm awk "$SANDBOX"; do
   command -v "$cmd" >/dev/null 2>&1 || fail "required command not found: $cmd"
 done
 echo "OK: required commands found"
@@ -38,7 +39,7 @@ echo "OK: prepared validation output directory: $OUT"
 head -c 4 "$PDF" | grep -q '^%PDF' || fail "not a PDF"
 SIZE=$(wc -c <"$PDF")
 echo "size=$SIZE bytes"
-PDFINFO=$(pdfinfo "$PDF") || fail "pdfinfo failed"
+PDFINFO=$("$SANDBOX" --input "$PDF" -- pdfinfo "$PDF") || fail "pdfinfo failed"
 printf '%s\n' "$PDFINFO" | grep -E '^(Pages|Page size):' || true
 LAST=$(printf '%s\n' "$PDFINFO" | awk '/^Pages:/ {print $2; exit}')
 case "$LAST" in
@@ -124,7 +125,7 @@ echo "css-urls=$CSS_URLS css-data-uris=$CSS_DATA_URIS"
 echo "OK: HTML image references are embedded"
 
 # Render every PDF page for visual validation.
-pdftoppm -png -f 1 -l "$LAST" "$PDF" "$OUT/page"
+"$SANDBOX" --input "$PDF" --output "$OUT" -- pdftoppm -png -f 1 -l "$LAST" "$PDF" "$OUT/page"
 
 PNG_COUNT=0
 for png in "$OUT"/*.png; do

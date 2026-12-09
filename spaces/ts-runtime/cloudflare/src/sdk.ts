@@ -22,6 +22,8 @@ export {
   InferenceSchemaError,
 } from "../../sdk/src/index";
 
+export * from "../../sdk/src/refresh";
+
 export {
   ACTION_BRAND,
   PRIVILEGED_CONTRACT_BRAND,

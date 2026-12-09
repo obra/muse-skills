@@ -18,9 +18,13 @@ const run = promisify(execFile);
 // error from an empty result without exceptions crossing the boundary.
 const ERR_PREFIX = "__ERR__ ";
 
-async function poppler(bin, args) {
+const SANDBOX = "/opt/hatch/bin/run-sandboxed";
+
+async function poppler(bin, args, pdfPath) {
   try {
-    const { stdout } = await run(bin, args, { timeout: 30_000 });
+    const { stdout } = await run(SANDBOX, ["--input", pdfPath, "--", bin, ...args], {
+      timeout: 30_000,
+    });
     return stdout;
   } catch (err) {
     return `${ERR_PREFIX}${(err && err.message) || String(err)}`;
@@ -32,7 +36,7 @@ async function poppler(bin, args) {
  */
 export async function probePdfFacts(pdfPath) {
   const facts = { pdf_pages: null, page_sizes: [], markup_leaks: [], errors: [] };
-  const info = await poppler("pdfinfo", ["-f", "1", "-l", "9999", pdfPath]);
+  const info = await poppler("pdfinfo", ["-f", "1", "-l", "9999", pdfPath], pdfPath);
   if (info.startsWith(ERR_PREFIX)) {
     // Surfaced, not swallowed: a silent failure here leaves pdf_pages and the
     // paper height null, which disarms two checks and reads as a clean pass.
@@ -49,7 +53,7 @@ export async function probePdfFacts(pdfPath) {
       if (single) facts.page_sizes.push(single[1]);
     }
   }
-  const text = await poppler("pdftotext", ["-layout", pdfPath, "-"]);
+  const text = await poppler("pdftotext", ["-layout", pdfPath, "-"], pdfPath);
   if (text.startsWith(ERR_PREFIX)) {
     facts.errors.push(`pdftotext: ${text.slice(ERR_PREFIX.length)}`);
   } else {

@@ -47,6 +47,9 @@ const NODE_SELECTOR = [
 
 /** Attribute the walk stamps so `act` can re-find a node it offered. */
 export const OBSERVE_ATTR = "data-hatch-obs";
+/** Stamped by a `tapConfirm` walk on the place that takes the tap for each
+ *  control in `tap_operated`: its index in that list. */
+const TAP_PLACE_ATTR = "data-hatch-tap-place";
 
 /** Tags that count as an interaction the artifact offers its user. */
 const INTERACTIVE_TAGS = new Set([
@@ -170,6 +173,9 @@ export interface ObserveWalk {
   clipped: ClippedNode[];
   /** Interactive controls a user at this viewport cannot operate. */
   unreachable: UnreachableControl[];
+  /** With `tapConfirm`: the controls left out of `unreachable` because a tap
+   *  operates them, in the order their tap places are stamped. */
+  tap_operated?: UnreachableControl[];
   /** Off-screen but reachable by scrolling an inner scrollport. Informational. */
   needs_inner_scroll: number;
 }
@@ -204,8 +210,16 @@ export function isUselessName(name: string): boolean {
  * `elementFromPoint` containment at the box centre (rules out anything covered
  * by an overlay, which is exactly the state a screenshot shows as "there" and a
  * click fails on).
+ *
+ * With `tapConfirm`, a control these rules would report is dropped when a tap
+ * operates it: see the comment at `tapConfirm` in the script.
  */
-export function observeWalkScript(selector: string, attr: string, maxNodes: number): string {
+export function observeWalkScript(
+  selector: string,
+  attr: string,
+  maxNodes: number,
+  tapConfirm = false,
+): string {
   return `(() => {
   // Clear the previous walk's numbering FIRST.
   //
@@ -225,6 +239,8 @@ export function observeWalkScript(selector: string, attr: string, maxNodes: numb
   const interactiveRoles = new Set(${JSON.stringify([...INTERACTIVE_ROLES])});
   const out = [];
   const unreachable = [];
+  // The element of each entry of unreachable, in the same order.
+  const reportedEls = [];
   let needsInnerScroll = 0;
   let interactive = 0;
   let candidates = 0;
@@ -312,6 +328,93 @@ export function observeWalkScript(selector: string, attr: string, maxNodes: numb
     }
     return null;
   };
+  const probes = [[0.5, 0.5], [0.25, 0.5], [0.75, 0.5], [0.5, 0.25], [0.5, 0.75]];
+  // Asked only with tapConfirm (the phone audit's last walk): would a tap
+  // operate a control the rules below report? They judge a control where it
+  // stands when the page loads, which reports controls a user operates fine: a
+  // checkbox, radio, file or colour input hidden on purpose and operated
+  // through its <label>, and a control under a pinned bar until the user
+  // scrolls. Each place a user could tap for the control (its labels, then its
+  // own box) is scrolled to the middle of the screen and tested there. The
+  // page is left scrolled.
+  const tapConfirm = ${JSON.stringify(tapConfirm)};
+  // Inside a label these take the tap for themselves: HTML's interactive
+  // content, and what holds a document of its own.
+  const takesTap = "a[href],audio[controls],button,details,embed,iframe,img[usemap]," +
+    "input:not([type=hidden]),label,object,select,textarea,video[controls]";
+  // The next box up as the page is laid out: through slots and shadow hosts.
+  const up = (n) => n.assignedSlot || n.parentElement || n.getRootNode().host;
+  // True when a tap at (x, y) goes to el: it lands in el, or on a label that
+  // passes it on to el.
+  const tapGoesTo = (el, x, y) => {
+    // What the tap lands on, through the shadow trees the page left open, and
+    // everything that holds it, innermost first.
+    let hit = document.elementFromPoint(x, y);
+    while (hit && hit.shadowRoot) {
+      const inner = hit.shadowRoot.elementFromPoint(x, y);
+      if (!inner || inner === hit) break;
+      hit = inner;
+    }
+    const chain = [];
+    for (let n = hit; n; n = up(n)) chain.push(n);
+    if (chain.includes(el)) return true;
+    // Only for these input types is one tap on the label the whole operation.
+    const byLabel = el.localName === "input" && ["checkbox", "radio", "file", "color"].includes(el.type);
+    const at = chain.findIndex((n) => n.localName === "label");
+    if (!byLabel || at < 0 || chain[at].control !== el) return false;
+    // Between the tap and the label, interactive content takes the tap for
+    // itself, and a custom element with no open shadow tree may hold a closed one.
+    return !chain.slice(0, at).some((n) => n.matches(takesTap) || (n.localName.includes("-") && !n.shadowRoot));
+  };
+  // True when a finger cannot scroll n along the axis ("X" or "Y"): overflow
+  // hidden or clip. The root scrolls as the page, with the body's overflow
+  // when it sets none of its own.
+  const fingerLocked = (n, axis) => {
+    const own = getComputedStyle(n)["overflow" + axis];
+    const overflow = n === document.documentElement && own === "visible"
+      ? getComputedStyle(document.body)["overflow" + axis]
+      : own;
+    return overflow === "hidden" || overflow === "clip";
+  };
+  // The place where a tap operates el, if there is one.
+  const tapPlace = (el) => {
+    if (el.matches(":disabled")) return undefined;
+    const sized = (n) => {
+      const r = n.getBoundingClientRect();
+      return r.width >= 10 && r.height >= 10;
+    };
+    // A label without a box of its own (display: contents) is tapped on what it holds.
+    const faces = Array.from(el.labels || []).map((l) =>
+      sized(l) ? l : Array.from(l.querySelectorAll("*")).find((d) => d !== el && sized(d)));
+    return [...faces, el].find((place) => {
+      // Nothing is drawn there for a user to tap, or it is smaller than a
+      // finger aims at.
+      if (place === undefined || effectivelyInvisible(place) || !sized(place)) return false;
+      // The browser scrolls the place to the middle of the screen. It also
+      // scrolls what a finger cannot, so that is put back. A finger pans a box
+      // only where touch-action leaves that direction to it on every box
+      // around the place, up to that one. The place's own touch-action does
+      // not count, because a swipe can start beside it.
+      const held = [];
+      for (let n = up(place); n; n = up(n)) held.push([n, n.scrollLeft, n.scrollTop]);
+      place.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+      const pans = (n, axes) =>
+        new RegExp("^(auto|manipulation)$|pan-(" + axes + ")").test(getComputedStyle(n).touchAction);
+      let [panX, panY] = [true, true];
+      for (const [n, left, top] of held) {
+        panX = panX && pans(n, "x|left|right");
+        panY = panY && pans(n, "y|up|down");
+        n.scrollTo({
+          left: panX && !fingerLocked(n, "X") ? n.scrollLeft : left,
+          top: panY && !fingerLocked(n, "Y") ? n.scrollTop : top,
+          behavior: "instant",
+        });
+      }
+      // The walk's own five points; a majority must take the tap.
+      const r = place.getBoundingClientRect();
+      return probes.filter(([fx, fy]) => tapGoesTo(el, r.x + r.width * fx, r.y + r.height * fy)).length >= 3;
+    });
+  };
   for (const el of els) {
     // Chromium still returns boxes for content it does not render: the body of
     // a closed <details>, a hidden="until-found" panel, content-visibility: hidden.
@@ -337,6 +440,7 @@ export function observeWalkScript(selector: string, attr: string, maxNodes: numb
     if (inUnavailableSubtree(el)) continue;
     if (effectivelyInvisible(el)) {
       if (isInteractive && unreachable.length < 25) {
+        reportedEls.push(el);
         unreachable.push({ name: label(el), tag, reason: "invisible",
           bbox: [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] });
       }
@@ -347,6 +451,7 @@ export function observeWalkScript(selector: string, attr: string, maxNodes: numb
       if (clip.reachable) {
         needsInnerScroll += 1;
       } else if (isInteractive && unreachable.length < 25) {
+        reportedEls.push(el);
         unreachable.push({ name: label(el), tag, reason: "clipped_off",
           clipped_by: clip.by, overflow_px: clip.px,
           bbox: [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] });
@@ -358,7 +463,6 @@ export function observeWalkScript(selector: string, attr: string, maxNodes: numb
     if (r.top >= 0 && r.bottom <= window.innerHeight) {
       // Five samples, not one. The shipped defect was a fixed FAB shearing the
       // primary CTA: part covered, centre clear, invisible to a centre-only test.
-      const probes = [[0.5, 0.5], [0.25, 0.5], [0.75, 0.5], [0.5, 0.25], [0.5, 0.75]];
       let covered = 0;
       for (const [fx, fy] of probes) {
         const px = Math.min(Math.max(r.x + r.width * fx, 1), window.innerWidth - 1);
@@ -375,6 +479,7 @@ export function observeWalkScript(selector: string, attr: string, maxNodes: numb
     }
     if (!hit) {
       if (isInteractive && unreachable.length < 25) {
+        reportedEls.push(el);
         unreachable.push({ name: label(el), tag, reason: "occluded",
           occluder: brief(occluder),
           bbox: [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] });
@@ -439,13 +544,25 @@ export function observeWalkScript(selector: string, attr: string, maxNodes: numb
       bbox: [Math.round(r2.x), Math.round(r2.y), Math.round(r2.width), Math.round(r2.height)],
     });
   }
+  // A control cut off inside a box keeps its verdict, and a full list stays
+  // whole, because past it the walk did not look. The place that takes the tap
+  // is stamped, so that the caller can check that something is drawn there.
+  const tapOperated = [];
+  const confirmed = !tapConfirm || unreachable.length >= 25 ? unreachable : unreachable.filter((u, k) => {
+    const place = u.reason === "clipped_off" ? undefined : tapPlace(reportedEls[k]);
+    if (place === undefined) return true;
+    place.setAttribute(${JSON.stringify(TAP_PLACE_ATTR)}, String(tapOperated.length));
+    tapOperated.push(u);
+    return false;
+  });
   return {
     nodes: out,
     interactive_nodes: interactive,
     total_candidates: candidates,
     truncated: candidates > out.length,
     clipped,
-    unreachable,
+    unreachable: confirmed,
+    tap_operated: tapOperated,
     needs_inner_scroll: needsInnerScroll,
   };
 })()`;
@@ -602,11 +719,48 @@ export async function settlePage(
   return { settled: idle, settle_ms: Date.now() - startedAt, in_flight: null };
 }
 
-/** Run the walk against a live page. */
-export async function observeNodes(page: Page): Promise<ObserveWalk> {
+/** Run the walk against a live page. `tapConfirm` drops reported controls a
+ *  tap operates (see observeWalkScript). */
+export async function observeNodes(page: Page, tapConfirm = false): Promise<ObserveWalk> {
   return (await page.evaluate(
-    observeWalkScript(NODE_SELECTOR, OBSERVE_ATTR, MAX_OBSERVE_NODES),
+    observeWalkScript(NODE_SELECTOR, OBSERVE_ATTR, MAX_OBSERVE_NODES, tapConfirm),
   )) as ObserveWalk;
+}
+
+/**
+ * The controls of a `tapConfirm` walk whose tap place draws nothing: hiding the
+ * place leaves its screenshot the same, so a user has nothing to aim at (label
+ * text in the page's colour, an empty label). A place that cannot be
+ * photographed, or is not reached within five seconds, is not proven drawn, so
+ * its control stays reported too.
+ */
+export async function undrawnTapPlaces(page: Page, walk: ObserveWalk): Promise<UnreachableControl[]> {
+  const undrawn: UnreachableControl[] = [];
+  const deadline = performance.now() + 5_000;
+  const limit = { timeout: 1_000 };
+  const places = walk.tap_operated ?? [];
+  for (const [i, control] of places.entries()) {
+    if (performance.now() > deadline) return [...undrawn, ...places.slice(i)];
+    const place = page.locator(`[${TAP_PLACE_ATTR}="${i}"]`);
+    const shot = () => place.screenshot({ animations: "disabled", scale: "css", ...limit });
+    const opacity = (value: string) =>
+      place.evaluate((el, v) => (el as HTMLElement).style.setProperty("opacity", v, "important"), value, limit);
+    try {
+      // Back to the middle of the screen, where the walk tested the tap.
+      // Playwright's own scroll stops as soon as the place is on screen, which
+      // can be under a pinned bar, and then both pictures show the bar.
+      await place.evaluate((el) => el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" }), undefined, limit);
+      const shown = await shot();
+      await opacity("0");
+      const hidden = await shot();
+      // Shown again, or a place inside this one would be photographed hidden.
+      await opacity("");
+      if (shown.equals(hidden)) undrawn.push(control);
+    } catch {
+      undrawn.push(control);
+    }
+  }
+  return undrawn;
 }
 
 /**

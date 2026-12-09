@@ -10,8 +10,6 @@
 
 - When a task may sign in to an airline, hotel, car rental or travel booking site, ask it to keep the session by ticking "Keep me signed in" or "Stay signed in" when the sign-in form offers it.
 
-- "Remember this device" and "Trust this browser" also let a site skip its one-time code next time, which changes the account's security settings. When you offer a sign-in to one of these travel sites, ask in the same message whether it may remember Muse's browser, and tell the task to tick these options only on sites the user agreed to.
-
 - Follow [checkout](checkout.md) for the final refresh, worse terms, approval, an uncertain result and confirmation.
 
 ## Research offers

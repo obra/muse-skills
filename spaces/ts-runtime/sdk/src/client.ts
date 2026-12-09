@@ -33,6 +33,7 @@ import {
 import type { ActionResponse } from "./index";
 
 export { SafeAreaTopScrim } from "./client/safe-area";
+export { RefreshStatusLine, type RefreshStatusLineProps, type RefreshStatusText } from "./client/refresh-status";
 export type {
   SafeAreaTopScrimProps,
   SafeAreaTopScrimVariant,

@@ -64,6 +64,8 @@ export {
   type SpaceRole,
 } from "./server-contract";
 
+export * from "./refresh";
+
 // Local handle for the `Ctx` interface below; the full set of these symbols
 // is re-exported from `./verticals` further down.
 import { type SpaceToolClient } from "./verticals";
