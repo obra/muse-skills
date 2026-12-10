@@ -83,8 +83,6 @@ builders: web
 
 - At create time, the schedules come from the build request's `Refresh triggers`. Register each job from the builder seat with `cron.add_artifact_action`, using the requested schedule and a verified action invocation.
 
-- Record the installed job in `managedCronJobs` in `space.json` and confirm it with `cron.status`. The job invokes the action directly and is silent on success.
-
 - If the user asked for a chat response after every refresh, use an agent schedule with an explicit delivery target instead.
 
 - Scheduled runs execute unattended under the same web-reading approval, and each occurrence dispatches at most once. After dispatch, a timeout, failure or interruption can leave committed effects and does not trigger an automatic retry.

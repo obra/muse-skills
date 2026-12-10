@@ -23,6 +23,7 @@ import { join } from "node:path";
 
 import {
   checkStatementBreakpoints,
+  findCrossDatabaseStatement,
   findExplicitTransaction,
   normalizeStatementBreakpoints,
 } from "./validate-migrations";
@@ -137,6 +138,14 @@ async function validateMigrations(client: Client): Promise<string[]> {
     join(drizzleDir, "meta", "_journal.json"),
   );
   if (entries.length === 0) return normalizedFiles;
+
+  // Every journal entry, not just the pending ones (drizzle runs them all on
+  // an empty ledger): none may reach another database file (S724218).
+  for (const entry of entries) {
+    const content = await readFile(join(drizzleDir, `${entry.tag}.sql`), "utf8");
+    const crossDatabase = findCrossDatabaseStatement(content);
+    if (crossDatabase !== null) throw new Error(`drizzle/${entry.tag}.sql: ${crossDatabase}`);
+  }
 
   const lastApplied = await lastAppliedTimestamp(client);
   const pending = entries.filter((e) => e.when > lastApplied);

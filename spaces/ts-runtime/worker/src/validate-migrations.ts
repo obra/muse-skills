@@ -29,6 +29,8 @@
 // them fails to skip lets a spurious `;`/keyword through, which either
 // mis-splits a valid statement or (worse) merges two statements into a
 // chunk drizzle then applies incompletely while still recording success.
+// `NOT_CODE` (for `findCrossDatabaseStatement`) skips the same forms and must
+// follow any change to them.
 
 /**
  * Returns `null` if the SQL content is safe to hand to drizzle's
@@ -458,4 +460,29 @@ export function normalizeStatementBreakpoints(content: string): string {
     }
   }
   return statements.join("\n--> statement-breakpoint\n") + "\n";
+}
+
+/** Comments, string literals and quoted identifiers, which hide no SQL. */
+const NOT_CODE = /--[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^']|'')*'|"(?:[^"]|"")*"|`(?:[^`]|``)*`|\[[^\]]*\]/g;
+
+/**
+ * The SQL a Space migration may not run (S724218): `ATTACH`/`DETACH` reach
+ * other database files, `VACUUM INTO` writes one, and `load_extension` loads
+ * native code. Returns the reason, or null.
+ */
+export function findCrossDatabaseStatement(sql: string): string | null {
+  // Per chunk, as drizzle splits on the marker before any SQL parsing.
+  for (const chunk of sql.split("--> statement-breakpoint")) {
+    // libSQL also registers SQLite's file functions; a quoted name still calls one.
+    // The same scan, keeping quoted identifiers: one can still name a function.
+    const withNames = chunk.replace(NOT_CODE, (m) => (/^["`[]/.test(m) ? m : " "));
+    const call = /(?<![\w$])["`[]?(load_extension|readfile|writefile|fsdir)["`\]]?\s*\(/i.exec(withNames);
+    if (call) return `\`${call[1]!.toUpperCase()}\` is not allowed in a migration: it reaches files outside this web artifact's database.`;
+    const code = chunk.replace(NOT_CODE, " ").toLowerCase();
+    // `attach`/`detach` are also valid column names: refuse them only as a statement.
+    const word = /(?:^|;)\s*(attach|detach)(?![\w$])/.exec(code);
+    if (word) return `\`${word[1]!.toUpperCase()}\` is not allowed in a migration: it applies only to this web artifact's own database.`;
+    if (/(?<![\w$])vacuum(\s+[\w$]+)?\s+into(?![\w$])/.test(code)) return "`VACUUM INTO` is not allowed in a migration: it writes the database to another file.";
+  }
+  return null;
 }

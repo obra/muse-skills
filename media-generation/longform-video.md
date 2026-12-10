@@ -5,7 +5,7 @@ These generation steps are for a new film longer than 30 seconds or a multi-scen
 1. Generate character sheets for each character with `media.image_gen`. For the user ("me") or anyone else with a supplied photo, use that photo as their reference instead: a generated sheet of a real person is a second, drifted likeness.
 2. Generate your first scene using a detailed text prompt and the character reference sheets. Pass the sheets in `images` and refer to the sheets by position in the prompt (for example, "the first image").
 3. Autoregressively extend the scene with the preceding clip in `previous_video`, a detailed prompt for what happens next, and the same character sheets. The result says whether it was joined. Use `videos` for other source or motion references and refer to them by position (for example, "the second video").
-4. Inspect the rendered takes and select the footage. Don't re-join extensions the tool already joined; use FFmpeg to join separate scenes or to trim. Keep each clip's audio track when you trim, crop, scale or join them.
+4. Inspect the rendered takes and select the footage. Don't re-join extensions the tool already joined; use FFmpeg to join separate scenes or to trim. Keep each clip's audio track when you trim, crop, scale or join them. To change a clip's shape, reframe it with `media.generate_video` rather than cropping or padding it, unless the user asks for that.
 
 Other tips:
 

@@ -130,6 +130,15 @@ const MAX_BATCH_STEPS = 12;
 // coordinate guessing.
 const ACTIONS = new Set(["click", "fill", "press", "scroll", "select", "hover", "double_click"]);
 
+/** Why an `act` cannot run `action`, or null when it is one of ACTIONS. */
+function unknownActionError(action: string | undefined): string | null {
+  if (action !== undefined && ACTIONS.has(action)) return null;
+  const known = [...ACTIONS].join(", ");
+  return action === undefined
+    ? `act has no "action" key; expected one of ${known}`
+    : `unknown action ${JSON.stringify(action)}; expected one of ${known}`;
+}
+
 type Device = "desktop" | "mobile";
 type StorageState = Awaited<ReturnType<BrowserContext["storageState"]>>;
 
@@ -277,9 +286,9 @@ export function requestFromArgv(
       return "act requires --node <n>, the number from the latest observe, or --name \"<visible label>\"";
     }
     const named = flags.get("action")?.trim();
-    const action = named !== undefined
-      ? [...ACTIONS].find((a) => a === named)
-      : [...ACTIONS].find((a) => flags.has(a));
+    const namedError = named === undefined ? null : unknownActionError(named);
+    if (namedError !== null) return namedError;
+    const action = named ?? [...ACTIONS].find((a) => flags.has(a));
     if (action === undefined) {
       return `act requires one of --${[...ACTIONS].join(" --")}, or --action <one of them>`;
     }
@@ -1116,6 +1125,17 @@ async function doBatch(
       });
       break;
     }
+    const actionError = raw.op === "act" ? unknownActionError(raw.action) : null;
+    if (actionError !== null) {
+      log.push({
+        step: idx + 1,
+        op: raw.op,
+        ...(raw.name !== undefined ? { name: raw.name } : {}),
+        ok: false,
+        error: actionError,
+      });
+      break;
+    }
     const step: ProbeRequest = { ...raw };
     let resolvedBy: NameResolution | null = null;
     let scrolled = false;
@@ -1396,6 +1416,8 @@ async function handle(
     case "observe":
       return doObserve(state, auditDir, req.find);
     case "act": {
+      const actionError = unknownActionError(req.action);
+      if (actionError !== null) return { ok: false, code: "unknown_action", error: actionError };
       if (req.name !== undefined && req.node === undefined) {
         const resolved = await resolveByName(state, req.name, req.action);
         if ("error" in resolved) {

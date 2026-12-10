@@ -42,4 +42,4 @@
 
 - A site the browser cannot get past counts as blocked automation. The browser's bot-challenge specialist can solve CAPTCHAs and bot checks, so do not treat encountering one as blocked automation.
 
-- If automation is blocked, try another authorized seller, a call when the phone tools are available, or a precise handoff with the exact link, the choices already made and what remains. A difficult checkout never justifies a different date, venue, property, seat, room, rate or price.
+- If automation is blocked, try another authorized seller, a call when the phone tools are available, or a precise handoff with the exact link, the choices already made and what remains. When the user chose the seller, another seller can change the price, payment method and terms, so offer it and book there once they pick it. A difficult checkout never justifies a different date, venue, property, seat, room, rate or price.

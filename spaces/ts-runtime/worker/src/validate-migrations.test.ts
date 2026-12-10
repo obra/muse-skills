@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import {
   checkStatementBreakpoints,
   countTopLevelStatements,
+  findCrossDatabaseStatement,
   normalizeStatementBreakpoints,
 } from "./validate-migrations";
 
@@ -159,5 +160,36 @@ describe("quoted identifiers (backtick / bracket)", () => {
     const out = normalizeStatementBreakpoints(sql);
     expect(out.split("--> statement-breakpoint").length).toBe(2);
     expect(checkStatementBreakpoints(out)).toBeNull();
+  });
+});
+
+describe("findCrossDatabaseStatement", () => {
+  test("refuses SQL that reaches another database file (S724218)", () => {
+    for (const sql of [
+      "ATTACH DATABASE '/repro/sibling.sqlite' AS sibling;\n--> statement-breakpoint\nCREATE TABLE sibling.t(v TEXT);",
+      "attach 'x.db' as x;",
+      "DETACH x;",
+      "VACUUM main INTO '/tmp/copy.db';",
+      "SELECT load_extension('x');",
+      // Drizzle splits on the marker first, so this ATTACH runs (Codex review).
+      "/* --> statement-breakpoint\nATTACH 'x.db' AS x; */",
+      "CREATE TABLE t (a TEXT); ATTACH 'x.db' AS x;",
+      "SELECT \"load_extension\"('x');",
+      "INSERT INTO t SELECT readfile('/etc/hosts');",
+      "SELECT writefile('/tmp/x', 'y');",
+      "SELECT * FROM fsdir('/');",
+      // An apostrophe inside a quoted name must not open a string (Parasect).
+      "CREATE TABLE \"x'\" (a);\nSELECT load_extension('y'); -- '",
+    ]) {
+      expect(findCrossDatabaseStatement(sql)).not.toBeNull();
+    }
+  });
+
+  test("ignores the words in literals, quoted identifiers, comments and longer names", () => {
+    const sql =
+      "-- ATTACH DATABASE 'x' AS y; load_extension('x')\n/* detach; readfile('x') */ VACUUM;\n" +
+      "CREATE TABLE attachments (\"attach\" TEXT, `detach` TEXT, [vacuum] TEXT, detached INTEGER, load_extension TEXT, app$attach TEXT, attach TEXT, detach TEXT);\n" +
+      "INSERT INTO attachments VALUES ('ATTACH DATABASE ''x'' AS y', 'b', 'VACUUM INTO', 0);";
+    expect(findCrossDatabaseStatement(sql)).toBeNull();
   });
 });
