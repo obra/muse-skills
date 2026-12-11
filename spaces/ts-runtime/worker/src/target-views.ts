@@ -6,10 +6,11 @@
 // playwright-audit.ts beside the other passes; this module holds the specs and
 // the in-page measurement so both the audit and the probe share them.
 
-export type TargetViewName = "tv" | "widget-small" | "widget-medium" | "widget-large";
+export type TargetViewName = "tv" | "charm" | "widget-small" | "widget-medium" | "widget-large";
 
 export const TARGET_VIEW_NAMES: readonly TargetViewName[] = [
   "tv",
+  "charm",
   "widget-small",
   "widget-medium",
   "widget-large",
@@ -24,16 +25,21 @@ export interface TargetViewSpec {
   hash: string;
   colorScheme: ColorScheme;
   /** The surface a host paints behind a widget, which shows through a
-   *  transparent page; null for views that own their whole screen (TV). */
+   *  transparent page; null for views that own their whole screen (TV, Charm). */
   backdrop: string | null;
   /** Content inside this inset from each edge is safe (the TV overscan margin). */
   inset: { x: number; y: number };
+  /** The screen's corner radius in CSS px: content past the rounded corners
+   *  counts as outside (the Charm's squircle). 0 for square views. */
+  cornerRadius: number;
   /** TV views start with a focused control for the D-pad. */
   checkFocus: boolean;
   fileName: string;
 }
 
 const TV_VIEWPORT = { width: 960, height: 540 } as const;
+const CHARM_VIEWPORT = { width: 480, height: 480 } as const;
+const CHARM_CORNER_RADIUS = 144;
 // What a home-screen host paints behind a widget in each mode.
 const WIDGET_BACKDROPS: Record<ColorScheme, string> = { light: "#ffffff", dark: "#1c1c1e" };
 const WIDGET_VIEWPORTS = {
@@ -51,7 +57,12 @@ export function normalizeWidgetId(raw: string | null | undefined): string {
 
 /** A view's label in reports: its name, plus the mode when it is dark. */
 export function targetViewLabel(spec: Pick<TargetViewSpec, "name" | "colorScheme">): string {
-  return spec.name !== "tv" && spec.colorScheme === "dark" ? `${spec.name}-dark` : spec.name;
+  return isWidgetView(spec.name) && spec.colorScheme === "dark" ? `${spec.name}-dark` : spec.name;
+}
+
+/** Widget views share one layout across sizes and render in light and dark. */
+export function isWidgetView(name: TargetViewName): boolean {
+  return name.startsWith("widget-");
 }
 
 export function targetViewSpec(
@@ -67,8 +78,22 @@ export function targetViewSpec(
       colorScheme: "dark",
       backdrop: null,
       inset: { x: Math.round(TV_VIEWPORT.width * 0.05), y: Math.round(TV_VIEWPORT.height * 0.05) },
+      cornerRadius: 0,
       checkFocus: true,
       fileName: "screenshot-tv.png",
+    };
+  }
+  if (name === "charm") {
+    return {
+      name,
+      viewport: { ...CHARM_VIEWPORT },
+      hash: "hatch_target=charm&hatch_theme=dark",
+      colorScheme: "dark",
+      backdrop: null,
+      inset: { x: 0, y: 0 },
+      cornerRadius: CHARM_CORNER_RADIUS,
+      checkFocus: false,
+      fileName: "screenshot-charm.png",
     };
   }
   const widget = WIDGET_VIEWPORTS[name];
@@ -85,6 +110,7 @@ export function targetViewSpec(
     colorScheme,
     backdrop: WIDGET_BACKDROPS[colorScheme],
     inset: { x: 0, y: 0 },
+    cornerRadius: 0,
     checkFocus: false,
   };
   return { ...spec, fileName: `screenshot-${targetViewLabel(spec)}.png` };
@@ -94,6 +120,7 @@ export function targetViewSpec(
 export function targetViewSpecs(targets: readonly string[], widgetId: string): TargetViewSpec[] {
   const specs: TargetViewSpec[] = [];
   if (targets.includes("tv")) specs.push(targetViewSpec("tv", widgetId));
+  if (targets.includes("charm")) specs.push(targetViewSpec("charm", widgetId));
   if (targets.includes("widget")) {
     for (const scheme of ["light", "dark"] as const) {
       for (const name of ["widget-small", "widget-medium", "widget-large"] as const) {
@@ -172,6 +199,7 @@ export function paintHostBackdrop(color: string): void {
 /** Runs in the page. Self-contained: Playwright serializes it. */
 export function measureTargetView(args: {
   inset: { x: number; y: number };
+  cornerRadius: number;
   checkFocus: boolean;
   limit: number;
   backdrop: string | null;
@@ -215,10 +243,24 @@ export function measureTargetView(args: {
     const style = window.getComputedStyle(el);
     return style.visibility !== "hidden" && style.display !== "none" && Number(style.opacity) > 0.05;
   };
+  const radius = args.cornerRadius;
+  const pastCorner = (x: number, y: number): boolean => {
+    if (radius <= 0) return false;
+    const cx = Math.min(Math.max(x, radius), vw - radius);
+    const cy = Math.min(Math.max(y, radius), vh - radius);
+    return Math.hypot(x - cx, y - cy) > radius + slack;
+  };
   const isOutside = (rect: DOMRect): boolean =>
     rect.width > 0 &&
     rect.height > 0 &&
-    (rect.left < left || rect.top < top || rect.right > right || rect.bottom > bottom);
+    (rect.left < left ||
+      rect.top < top ||
+      rect.right > right ||
+      rect.bottom > bottom ||
+      pastCorner(rect.left, rect.top) ||
+      pastCorner(rect.right, rect.top) ||
+      pastCorner(rect.left, rect.bottom) ||
+      pastCorner(rect.right, rect.bottom));
 
   const outside: OutsideNode[] = [];
   const seen = new Set<Element>();

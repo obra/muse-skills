@@ -45,7 +45,7 @@ import { fulfillLocalAuditRequest } from "./local-audit-transport";
 //                            writes a BlueprintReport instead (see
 //                            runBlueprintCapture).
 //   --targets=<list>         comma-separated device targets the Space declares
-//                            beyond phone and desktop (`tv`, `widget`); each
+//                            beyond phone and desktop (`tv`, `charm`, `widget`); each
 //                            adds target-view captures (`targets` below).
 //                            Absent: no extra captures.
 //   --widget-id=<id>         which declared widget the widget views load
@@ -87,7 +87,7 @@ import { fulfillLocalAuditRequest } from "./local-audit-transport";
 //     "color_scheme": { "declared": "..."|null, "media_dependent": bool|null, "dark_frame": bool }|null,
 //                         // desktop pass; media_dependent null = unknown; dark_frame: screenshot-dark.png written (fold under prefers-color-scheme: dark, only when media_dependent)
 //                               // the scheme the images were taken under.
-//     "targets": [ { "name": "tv"|"widget-small"|"widget-medium"|"widget-large",
+//     "targets": [ { "name": "tv"|"charm"|"widget-small"|"widget-medium"|"widget-large",
 //                    "color_scheme": "light"|"dark",  // widgets: each size in both
 //                    "width": N, "height": N, "screenshot_path": "..."|null,
 //                    "scroll_x_px": N, "scroll_y_px": N,
@@ -3688,6 +3688,7 @@ async function captureTargetView(
       if (spec.backdrop !== null) await page.evaluate(paintHostBackdrop, spec.backdrop);
       const measure = await page.evaluate(measureTargetView, {
         inset: spec.inset,
+        cornerRadius: spec.cornerRadius,
         checkFocus: spec.checkFocus,
         limit: OUTSIDE_LIMIT,
         backdrop: spec.backdrop,

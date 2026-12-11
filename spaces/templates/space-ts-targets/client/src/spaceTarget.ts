@@ -2,6 +2,7 @@
 // URL fragment, beside `hatch_theme`:
 //
 //   #hatch_target=tv                      the app, adjusted for a TV
+//   #hatch_target=charm                   the app, adjusted for a Muse Charm
 //   #hatch_view=widget&hatch_widget=today&hatch_instance=a1&hatch_size=small
 //                                         one placed widget instead of the app
 //
@@ -13,8 +14,9 @@
 // CSS, e.g. a Tailwind variant in your stylesheet:
 //
 //   @custom-variant tv (&:where([data-hatch-target="tv"], [data-hatch-target="tv"] *));
+//   @custom-variant charm (&:where([data-hatch-target="charm"], [data-hatch-target="charm"] *));
 
-export type SpaceTarget = "tv";
+export type SpaceTarget = "tv" | "charm";
 export type SpaceView = "app" | "widget";
 // Approximate boxes: small ≈168×168, medium ≈360×168, large ≈360×360, and the
 // watch sizes ≈ small, fullscreen. Real hosts vary, and some never send
@@ -26,7 +28,10 @@ const WIDGET_SIZES: readonly WidgetSize[] = ["small", "medium", "large", "watch"
 
 const params = new URLSearchParams(window.location.hash.slice(1));
 
-export const spaceTarget: SpaceTarget | null = params.get("hatch_target") === "tv" ? "tv" : null;
+const SPACE_TARGETS: readonly SpaceTarget[] = ["tv", "charm"];
+const hostTarget = params.get("hatch_target");
+
+export const spaceTarget: SpaceTarget | null = SPACE_TARGETS.find((target) => target === hostTarget) ?? null;
 
 export const spaceView: SpaceView = params.get("hatch_view") === "widget" ? "widget" : "app";
 

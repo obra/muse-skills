@@ -229,11 +229,6 @@ export function parseProbeArgv(argv: string[]): {
   return { op, flags };
 }
 
-/** `serve --scroll-into-view`: a name that matches no walked node is looked
- *  up on the whole page and scrolled into view before the step gives up; see
- *  scrollNameIntoView. */
-export const SCROLL_INTO_VIEW_FLAG = "scroll-into-view";
-
 /** Flags each op accepts. Anything else is a mistake worth failing on: in the
  *  production, 10 of 18 sampled runs passed --viewport — an OP, not a flag —
  *  and were silently answered in desktop, so they believed they had checked a
@@ -337,8 +332,6 @@ export function requestFromArgv(
 // ---------------------------------------------------------------------------
 
 interface SessionState {
-  /** `serve --scroll-into-view`. */
-  scrollIntoView?: boolean;
   browser: Browser;
   context: BrowserContext;
   page: Page;
@@ -672,23 +665,16 @@ export interface ResolveByNameDeps {
   newSnapshotId(): string;
 }
 
-/** resolveByName over injected page reads. With `--scroll-into-view`, a
- *  missing name is scrolled into the walked area and resolved again; the
- *  re-resolved node must be interactive, so a heading or paragraph that shares
- *  the control's text cannot take the act. */
+/** Resolve a missing name again after scrolling it into the walked area.
+ * The re-resolved node must be interactive or fillable. */
 export async function resolveByNameWith(
-  state: { scrollIntoView?: boolean; snapshotId: string | null },
+  state: { snapshotId: string | null },
   deps: ResolveByNameDeps,
   name: string,
   action?: string,
 ): Promise<ResolvedName | NameMiss> {
   let resolved = await deps.resolve(await deps.walk(), name, action);
-  if (
-    "miss" in resolved &&
-    resolved.miss === "missing" &&
-    state.scrollIntoView === true &&
-    (await deps.scrollIntoView(name))
-  ) {
+  if ("miss" in resolved && resolved.miss === "missing" && (await deps.scrollIntoView(name))) {
     // The scroll moved the walked area, so the walk below renumbers nodes:
     // an earlier node number must not stay valid if this lookup fails too.
     state.snapshotId = null;
@@ -735,7 +721,7 @@ export interface ScrollQuery {
   getByText(name: string, options: { exact: boolean }): ScrollLocator;
 }
 
-/** `serve --scroll-into-view`: find the first visible element the whole page
+/** Find the first visible element the whole page
  *  names `name` (role and accessible name, label, placeholder, or the control
  *  around an exact text match) and scroll it into view, so a control below the
  *  walked area resolves on retry instead of costing the builder scroll keys.
@@ -778,8 +764,7 @@ export type NameResolution =
 export interface ResolvedName {
   node: number;
   resolved_by: NameResolution;
-  /** Present when the node resolved only after `--scroll-into-view` scrolled
-   *  it into the walked area. */
+  /** Present when the node resolved only after scrolling it into the walked area. */
   scrolled_into_view?: true;
 }
 
@@ -1654,7 +1639,6 @@ async function serve(flags: Map<string, string>): Promise<number> {
     || (spaceDir ? join(spaceDir, PROBE_DIR, SOCKET_BASENAME) : "");
   const auditSessionId = (flags.get("audit-session") ?? flags.get("session") ?? "").trim() || null;
   const auditDir = (flags.get("audit-dir") ?? "").trim() || null;
-  const scrollIntoView = flags.has(SCROLL_INTO_VIEW_FLAG);
   const proxyServer = (flags.get("proxy-server") ?? "").trim() || null;
   const proxyAuthUsername = (flags.get("proxy-auth-username") ?? "").trim() || null;
   if (!slug || !routeSlug || !url || !socketPath) {
@@ -1833,7 +1817,6 @@ async function serve(flags: Map<string, string>): Promise<number> {
     actedOk: 0,
     lastShotHash: null,
     lastSurfacedShot: null,
-    scrollIntoView,
   };
 
   await writeFile(

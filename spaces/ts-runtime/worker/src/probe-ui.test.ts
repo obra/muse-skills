@@ -615,7 +615,7 @@ describe("resolveByNameWith scroll-into-view retry", () => {
 
   test("a miss scrolls, clears the snapshot, re-resolves and marks the step", async () => {
     const { deps, calls } = fakePage([], [button]);
-    const state = { scrollIntoView: true, snapshotId: "s1" as string | null };
+    const state = { snapshotId: "s1" as string | null };
     let seenAfterScroll: string | null | undefined;
     const walk = deps.walk;
     deps.walk = async () => {
@@ -631,22 +631,25 @@ describe("resolveByNameWith scroll-into-view retry", () => {
 
   test("a scroll that lands on non-control text keeps the miss", async () => {
     const { deps } = fakePage([], [heading]);
-    const state = { scrollIntoView: true, snapshotId: "s1" as string | null };
+    const state = { snapshotId: "s1" as string | null };
     expect(await resolveByNameWith(state, deps, "Add account", "click")).toEqual(miss);
     expect(state.snapshotId).toBeNull();
   });
 
-  test("without the flag, or on an ambiguous name, nothing scrolls", async () => {
-    const off = fakePage([], [button]);
-    expect(await resolveByNameWith({ snapshotId: "s1" }, off.deps, "Add account")).toEqual(miss);
-    expect(off.calls.scrolls).toBe(0);
+  test("an ambiguous name does not scroll", async () => {
     const ambiguous: NameMiss = { error: "2 visible nodes match", miss: "ambiguous" };
     const tie = fakePage([], [button]);
     tie.deps.resolve = async () => ambiguous;
-    expect(await resolveByNameWith({ scrollIntoView: true, snapshotId: "s1" }, tie.deps, "Add account")).toEqual(
-      ambiguous,
-    );
+    expect(await resolveByNameWith({ snapshotId: "s1" }, tie.deps, "Add account")).toEqual(ambiguous);
     expect(tie.calls.scrolls).toBe(0);
+  });
+
+  test("a miss stays a miss if no control can be scrolled into view", async () => {
+    const { deps, calls } = fakePage([], [button], false);
+    const state = { snapshotId: "s1" };
+    expect(await resolveByNameWith(state, deps, "Add account")).toEqual(miss);
+    expect(state.snapshotId).toBe("s1");
+    expect(calls).toEqual({ walks: 1, scrolls: 1 });
   });
 });
 
