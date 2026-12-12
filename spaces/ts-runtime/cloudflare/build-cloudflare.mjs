@@ -304,6 +304,27 @@ async function readDeclaredSavedProductLists(spaceDir) {
   }
 }
 
+/**
+ * Whether `space.json` marks the share read-only. The daemon sets the mark on
+ * a template's page, which nobody may write to, and a copy built without it
+ * lets its callers write. So this read has no size limit, and a `space.json`
+ * that is there and cannot be read fails the build.
+ */
+async function readShareReadOnly(spaceDir) {
+  let manifest;
+  try {
+    manifest = await fs.readFile(path.join(spaceDir, "space.json"), "utf8");
+  } catch (error) {
+    if (error?.code === "ENOENT") return false;
+    throw error;
+  }
+  try {
+    return JSON.parse(manifest)?.shareReadOnly === true;
+  } catch {
+    throw new Error("space.json is not valid JSON, so the share's read-only mark cannot be read");
+  }
+}
+
 async function writeEntrypoint(entryDir, spaceDir) {
   await fs.mkdir(entryDir, { recursive: true });
   const entryPath = path.join(entryDir, "entry.ts");
@@ -312,7 +333,10 @@ async function writeEntrypoint(entryDir, spaceDir) {
   const runtimeImport = toImportSpecifier(entryDir, workerRuntimePath);
   const actionsPath = path.join(spaceDir, "server", "src", "actions.ts");
   const actionsImport = toImportSpecifier(entryDir, actionsPath);
-  const published = { savedProductLists: await readDeclaredSavedProductLists(spaceDir) };
+  const published = {
+    savedProductLists: await readDeclaredSavedProductLists(spaceDir),
+    readOnly: await readShareReadOnly(spaceDir),
+  };
   await fs.writeFile(
     entryPath,
     [

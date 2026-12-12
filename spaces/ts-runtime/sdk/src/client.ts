@@ -26,6 +26,7 @@ import { installSpaceThemeListener } from "./client/host-theme";
 import { requestSchemaIssues, requestSchemaMessage, type SpaceActionIssue } from "./client/request-issues";
 import {
   createSpaceViewerStore,
+  parseRetryAfterMs,
   useSpaceViewerFrom,
   type SpaceViewer,
   type SpaceViewerEvent,
@@ -1059,24 +1060,6 @@ function actionErrorCode(body: unknown): string | undefined {
       ? (error as { code?: unknown }).code
       : undefined;
   return typeof nested === "string" && SHOWN_REFUSAL_CODES.has(nested) ? nested : undefined;
-}
-
-// Parse a `Retry-After` response header (RFC 7231 delta-seconds or HTTP-date)
-// into milliseconds-from-now. Returns undefined when absent/unparseable.
-function parseRetryAfterMs(response: Response): number | undefined {
-  const raw = response.headers.get("retry-after");
-  if (raw == null) {
-    return undefined;
-  }
-  const seconds = Number(raw);
-  if (Number.isFinite(seconds)) {
-    return Math.max(0, seconds * 1000);
-  }
-  const dateMs = Date.parse(raw);
-  if (Number.isFinite(dateMs)) {
-    return Math.max(0, dateMs - Date.now());
-  }
-  return undefined;
 }
 
 async function readActionErrorBody(response: Response): Promise<unknown> {

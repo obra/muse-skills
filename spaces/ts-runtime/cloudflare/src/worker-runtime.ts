@@ -881,6 +881,8 @@ async function handleBlobDownload(request: Request, env: CloudflareEnv): Promise
 export interface PublishedSpace {
   /** `space.json.savedProductLists` when the Space was published, if valid. */
   readonly savedProductLists?: readonly string[];
+  /** `space.json.shareReadOnly`: every caller reads only, as a `view` recipient does. */
+  readonly readOnly?: boolean;
 }
 
 export function createWorker(
@@ -1000,7 +1002,7 @@ export function createWorker(
           request,
           action,
           normalizeActionCallId(body.actionCallId),
-          readOnly ? "view" : overDatabaseQuota ? "over_database_quota" : "full",
+          readOnly || published.readOnly === true ? "view" : overDatabaseQuota ? "over_database_quota" : "full",
           hatch,
           published,
         ),

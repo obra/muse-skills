@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { MutationObserver, QueryObserver } from "@tanstack/react-query";
 import { spaceQueryClient } from "./src/client";
+import { createSpaceViewerStore } from "./src/client/viewer";
 
 afterEach(() => {
   spaceQueryClient.clear();
@@ -233,4 +234,99 @@ test("SDK stylesheet themes default white Recharts tooltips in dark mode without
   expect(css).toContain('[style*="background-color: rgb(255, 255, 255)"]');
   expect(css).toContain('background-color: var(--surface, #1a1a1a) !important;');
   expect(css).toContain(':root[data-hatch-host-theme][data-hatch-color-scheme="dark"]');
+});
+
+function viewerStoreWithFetch(answer: () => Response) {
+  const original = globalThis.fetch;
+  let reads = 0;
+  globalThis.fetch = (async () => {
+    reads += 1;
+    return answer();
+  }) as unknown as typeof fetch;
+  const store = createSpaceViewerStore({ isKnownCall: () => false, refresh: () => {} });
+  return { store, reads: () => reads, restore: () => (globalThis.fetch = original) };
+}
+
+const viewerBody = {
+  ok: true,
+  result: {
+    you: { id: "muse1you", name: null, role: "use", owner: false },
+    host: { id: "muse1host", name: null, role: "edit", owner: true },
+    present: [],
+    changes: [],
+    cursor: "c1",
+  },
+};
+
+test("viewer reads at most once per short window, however often the page asks", async () => {
+  const viewer = viewerStoreWithFetch(() => Response.json(viewerBody));
+  try {
+    await viewer.store.get();
+    for (let i = 0; i < 5; i += 1) {
+      const unsubscribe = viewer.store.subscribe(() => {});
+      unsubscribe();
+      await viewer.store.get();
+    }
+    expect(viewer.reads()).toBe(1);
+    expect(viewer.store.current()?.host.id).toBe("muse1host");
+  } finally {
+    viewer.restore();
+  }
+});
+
+test("viewer backs off a 429, honoring Retry-After, and keeps the last context", async () => {
+  let busy = false;
+  const viewer = viewerStoreWithFetch(() =>
+    busy
+      ? Response.json(
+          { error: { code: "peer_artifact_over_quota" } },
+          { status: 429, headers: { "retry-after": "120" } },
+        )
+      : Response.json(viewerBody),
+  );
+  const realNow = Date.now;
+  let now = realNow();
+  Date.now = () => now;
+  try {
+    await viewer.store.get();
+    busy = true;
+    now += 3_000;
+    await viewer.store.get();
+    expect(viewer.reads()).toBe(2);
+    now += 60_000;
+    await viewer.store.get();
+    expect(viewer.reads()).toBe(2);
+    expect(viewer.store.current()?.host.id).toBe("muse1host");
+    now += 61_000;
+    await viewer.store.get();
+    expect(viewer.reads()).toBe(3);
+  } finally {
+    Date.now = realNow;
+    viewer.restore();
+  }
+});
+
+test("viewer still clears its context while connections are unavailable", async () => {
+  let unavailable = false;
+  const viewer = viewerStoreWithFetch(() =>
+    unavailable
+      ? Response.json({ error: { code: "peer_operation_unavailable" } }, { status: 503 })
+      : Response.json(viewerBody),
+  );
+  const realNow = Date.now;
+  let now = realNow();
+  Date.now = () => now;
+  try {
+    await viewer.store.get();
+    unavailable = true;
+    now += 3_000;
+    await viewer.store.get();
+    expect(viewer.store.current()).toBeNull();
+    now += 3_000;
+    await viewer.store.get();
+    expect(viewer.reads()).toBe(2);
+  } finally {
+    Date.now = realNow;
+    viewer.restore();
+  }
 });

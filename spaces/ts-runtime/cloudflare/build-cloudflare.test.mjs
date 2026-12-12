@@ -389,6 +389,95 @@ export const Actions = {
   }
 });
 
+test("a share that space.json marks read-only lets nobody write, whatever the manifest's size", async () => {
+  const actionsSource = `
+import { defineAction, z, type ActionsModule } from "@hatch/space-sdk";
+import { entries } from "./schema";
+
+export const Actions = {
+  addEntry: defineAction({
+    request: z.object({ title: z.string() }),
+    response: z.object({ ok: z.boolean() }),
+    async handler(ctx, args) {
+      await ctx.db().insert(entries).values({ id: args.title, title: args.title });
+      return { ok: true };
+    },
+  }),
+} satisfies ActionsModule;
+`;
+  const addEntry = async (spaceDir) => {
+    const { workerPath } = await buildCloudflareArtifacts({
+      spaceDir,
+      outDir: path.join(spaceDir, "cloudflare-dist"),
+    });
+    const workerModule = await import(`${pathToFileURL(workerPath).href}?share-read-only-test=${Date.now()}`);
+    const sqlite = new Database(":memory:");
+    sqlite.exec(`CREATE TABLE __hatch_shared_state (id INTEGER PRIMARY KEY, version INTEGER, accepting INTEGER);
+      INSERT INTO __hatch_shared_state VALUES (1, 1, 1);
+      CREATE TABLE __hatch_shared_invocations (id TEXT PRIMARY KEY, kind TEXT, started_at_ms INTEGER);
+      CREATE TABLE entries (id text primary key, title text not null);`);
+    const db = { prepare(sql) {
+      let values = [];
+      return {
+        bind(...args) { values = args; return this; },
+        async run() { return sqlite.prepare(sql).run(...values); },
+        async first() { return sqlite.prepare(sql).get(...values); },
+        async all() { return { success: true, results: sqlite.prepare(sql).all(...values), meta: {} }; },
+        async raw() { return sqlite.prepare(sql).values(...values); },
+      };
+    } };
+    try {
+      const response = await workerModule.default.fetch(
+        new Request("https://space.example/actions", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-cloudflare-spaces-viewer-authenticated": "1",
+            "x-cloudflare-spaces-share-id": "share-1",
+            "x-cloudflare-spaces-space-slug": "daily-journal",
+            "x-cloudflare-spaces-space-id": "space-1",
+            "x-cloudflare-spaces-viewer-fbid": "viewer-1",
+            "x-cloudflare-spaces-owner-fbid": "viewer-1",
+            "x-cloudflare-spaces-is-owner": "true",
+            "x-cloudflare-spaces-token-exp": String(Date.now() + 60_000),
+            "x-cloudflare-spaces-token-jti": "token-1",
+          },
+          body: JSON.stringify({ action: "addEntry", args: { title: "eggs" } }),
+        }),
+        {
+          SPACE_SLUG: "daily-journal",
+          SPACE_SHORTCODE: "daily-journal-space-1",
+          DB: db,
+          ASSETS: { fetch: async () => new Response(null, { status: 404 }) },
+          BUCKET: { async head() { return null; }, async list() { return { objects: [] }; } },
+        },
+        { waitUntil() {}, props: {} },
+      );
+      const titles = sqlite.prepare("SELECT title FROM entries").values().flat();
+      return { status: response.status, titles };
+    } finally {
+      sqlite.close();
+    }
+  };
+  const padding = "x".repeat(64 * 1024);
+
+  const marked = await makeSpace({
+    actionsSource,
+    spaceJson: { runtime: "typescript", padding, shareReadOnly: true },
+  });
+  assert.deepEqual(await addEntry(marked), { status: 403, titles: [] });
+
+  const unmarked = await makeSpace({ actionsSource, spaceJson: { runtime: "typescript", padding } });
+  assert.deepEqual(await addEntry(unmarked), { status: 200, titles: ["eggs"] });
+
+  const unreadable = await makeSpace({ actionsSource });
+  await fs.writeFile(path.join(unreadable, "space.json"), '{"shareReadOnly": true');
+  await assert.rejects(
+    buildCloudflareArtifacts({ spaceDir: unreadable, outDir: path.join(unreadable, "cloudflare-dist") }),
+    /read-only mark cannot be read/,
+  );
+});
+
 test("preserves root PNG and WebP icons in Cloudflare assets and favicon links", async () => {
   for (const extension of ["png", "webp"]) {
     const iconBytes = Buffer.from(`original ${extension} icon`);

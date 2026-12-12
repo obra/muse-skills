@@ -70,6 +70,8 @@ interface WireEnvelope {
 
 const POLL_MS = 15_000;
 const MAX_IDLE_POLL_MS = 300_000;
+/** The shortest gap between two reads, however often the page asks. */
+const MIN_READ_GAP_MS = 2_000;
 const UNAVAILABLE_STATUSES = new Set([401, 403, 404]);
 
 export interface SpaceViewerStoreHooks {
@@ -93,6 +95,7 @@ export function createSpaceViewerStore(hooks: SpaceViewerStoreHooks): SpaceViewe
   let loaded = false;
   let recovering = false;
   let inFlight: Promise<SpaceViewer | null> | null = null;
+  let nextReadAtMs = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const listeners = new Set<(event?: SpaceViewerEvent) => void>();
 
@@ -172,6 +175,7 @@ export function createSpaceViewerStore(hooks: SpaceViewerStoreHooks): SpaceViewe
 
   const pause = (): null => {
     idlePollMs = Math.min((idlePollMs ?? POLL_MS) * 2, MAX_IDLE_POLL_MS);
+    nextReadAtMs = Date.now() + idlePollMs;
     cursor = null;
     recovering = loaded;
     if (snapshot != null) {
@@ -179,6 +183,16 @@ export function createSpaceViewerStore(hooks: SpaceViewerStoreHooks): SpaceViewe
       emit();
     }
     return null;
+  };
+
+  /** A busy or failing Muse: keep what we have and read less often. */
+  const backOff = (retryAfterMs: number | undefined): SpaceViewer | null => {
+    idlePollMs = Math.min(
+      Math.max((idlePollMs ?? POLL_MS) * 2, retryAfterMs ?? 0),
+      MAX_IDLE_POLL_MS,
+    );
+    nextReadAtMs = Date.now() + idlePollMs;
+    return snapshot;
   };
 
   const fetchViewer = async (): Promise<SpaceViewer | null> => {
@@ -203,14 +217,17 @@ export function createSpaceViewerStore(hooks: SpaceViewerStoreHooks): SpaceViewe
     }
     if (!response.ok) {
       const code = body?.error?.code;
+      if (code === "peer_operation_unavailable") {
+        return pause();
+      }
+      if (response.status === 429 || response.status >= 500) {
+        return backOff(parseRetryAfterMs(response));
+      }
       if (typeof code !== "string") {
         return snapshot;
       }
       if (UNAVAILABLE_STATUSES.has(response.status)) {
         return loaded ? pause() : markUnavailable();
-      }
-      if (code === "peer_operation_unavailable") {
-        return pause();
       }
       return snapshot;
     }
@@ -222,10 +239,14 @@ export function createSpaceViewerStore(hooks: SpaceViewerStoreHooks): SpaceViewe
     if (unavailable) {
       return Promise.resolve(null);
     }
+    if (inFlight == null && Date.now() < nextReadAtMs) {
+      return Promise.resolve(snapshot);
+    }
     inFlight ??= fetchViewer()
       .catch(() => snapshot)
       .finally(() => {
         inFlight = null;
+        nextReadAtMs = Math.max(nextReadAtMs, Date.now() + MIN_READ_GAP_MS);
       });
     return inFlight;
   };
@@ -256,11 +277,27 @@ export function createSpaceViewerStore(hooks: SpaceViewerStoreHooks): SpaceViewe
   };
 }
 
-/** React binding: the current viewer context, or null until it loads or when the Space has none. */
+/**
+ * React binding: the current viewer context, or null until it loads or when the Space has none.
+ * It passes the store's own subscribe, so a render does not resubscribe and reread.
+ */
 export function useSpaceViewerFrom(store: SpaceViewerStore): SpaceViewer | null {
-  return useSyncExternalStore(
-    (onChange) => store.subscribe(() => onChange()),
-    store.current,
-    () => null,
-  );
+  return useSyncExternalStore(store.subscribe, store.current, () => null);
+}
+
+/** A `Retry-After` header (delta-seconds or HTTP-date) in milliseconds from now. */
+export function parseRetryAfterMs(response: Response): number | undefined {
+  const raw = response.headers.get("retry-after");
+  if (raw == null) {
+    return undefined;
+  }
+  const seconds = Number(raw);
+  if (Number.isFinite(seconds)) {
+    return Math.max(0, seconds * 1000);
+  }
+  const dateMs = Date.parse(raw);
+  if (Number.isFinite(dateMs)) {
+    return Math.max(0, dateMs - Date.now());
+  }
+  return undefined;
 }
