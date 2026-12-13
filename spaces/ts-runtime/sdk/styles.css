@@ -71,32 +71,18 @@ html canvas {
 }
 
 .hatch-space-root[data-hatch-space-root] {
-  --hatch-space-bottom-padding: calc(
-    var(--bottom-padding, 0px) + env(safe-area-inset-bottom, 0px)
-  );
   box-sizing: border-box;
-  min-height: calc(
-    100% + var(--header-height, 0px) + var(--hatch-space-bottom-padding)
-  );
-  min-height: calc(
-    100dvh + var(--header-height, 0px) + var(--hatch-space-bottom-padding)
-  );
-  padding-top: var(--header-height, 0px);
-  padding-bottom: var(--hatch-space-bottom-padding);
-  background: var(--bg, #f4f7fb);
-  color: var(--text, #0f172a);
-}
-
-/* A `OneScreen` (sdk/src/client/one-screen.ts) already ends at the top of the
- * host's bottom bar, so the root pads only by that bar: a page that is just the
- * column does not scroll, and anything outside it can still scroll clear. */
-.hatch-space-root[data-hatch-space-root]:has([data-hatch-one-screen]) {
   min-height: 100%;
   min-height: 100dvh;
+  padding-top: var(--header-height, 0px);
+  /* On iPhone the host reports Muse's tab bar both as --bottom-padding and as
+   * the bottom safe-area inset, so the page pads by the larger of the two. */
   padding-bottom: max(
     var(--bottom-padding, 0px),
     var(--twsa-safe-area-inset-bottom, 0px)
   );
+  background: var(--bg, #f4f7fb);
+  color: var(--text, #0f172a);
 }
 
 [data-hatch-one-screen] > :not([data-hatch-one-screen-fill]) {
