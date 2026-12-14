@@ -6,6 +6,8 @@ A Muse video preset is a ready-made plan for a short video. Each preset file def
 
 - Drop It (`/opt/muse/assets/video/presets/drop-it.md`): the user and a full-size character DJ a packed 1990s warehouse rave, filmed on a friend's phone, with a held "wait" before the drop. Matches a 1990s warehouse rave or DJ set, or "Drop it". Needs a photo of the user and a picture of the character.
 - Winter-Fest duet (`/opt/muse/assets/video/presets/bavarian-winter-duet.md`): the user and a character perform a comedic Bavarian Schuhplattler duet on a handmade 1990s winter-fest stage. Matches a Schuhplattler, winter-fest or Bavarian dance duet. Needs a photo of the user and a picture of the character.
+- Ornaments to Snow Globe Reveal (`/opt/muse/assets/video/presets/snow-globe-toycore.md`): the user and a character hang toy keepsakes of things they did together on a toy Christmas tree, then their toy world is shaken like a snow globe and they dance under the falling snow. Matches a snow globe, Christmas tree decorating or holiday keepsake video. Needs a photo of the user and a picture of the character.
+- Gift Box Surprise (`/opt/muse/assets/video/presets/christmas-morning-duet.md`): on a handmade Christmas morning set, the user and a character in matching pajamas swap bobbleheads of each other, then share panettone and hot cocoa. Matches a Christmas morning, gift exchange or bobblehead video. Needs a photo of the user and a picture of the character.
 
 ## Inputs
 
