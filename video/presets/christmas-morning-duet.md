@@ -3,8 +3,8 @@ id: christmas-morning-duet
 version: 1
 category: holiday
 media: video
-title: Gift Box Surprise
-display_string: Create a Christmas morning video of us swapping bobbleheads of each other
+title: Holiday Bobblehead Swap
+display_string: Create a video of me and my Muse swapping bobblehead gifts on Christmas morning.
 summary: Create a 20-second vertical Christmas morning comedy from a human and a fictional character reference. Two full-size friends in matching festive pajamas, ugly sweaters and ridiculous slippers exchange self-portrait bobbleheads, then share panettone and hot cocoa on a handmade holiday set. One candid handheld iPhone take with strictly instrumental music.
 cta: make_video
 inputs:

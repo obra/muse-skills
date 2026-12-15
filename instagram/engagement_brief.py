@@ -112,7 +112,7 @@ def ig_comments(a):
 def read_ig(acct):
     a, name = acct["user_fbid"], acct.get("username")
     prof, d30, d7, arch = run_all(lambda: ig("profile", "--account-id", a), lambda: posts(a, 30), lambda: posts(a, 7),
-                                  lambda: ig("own-stories-archive", "--account-id", a))
+                                  lambda: ig("own-archive", "--account-id", a, "--type", "stories", "--count", "100"))
     tz = zone((prof.get("retrieved_at") or {}).get("user_timezone"))
     prof = (prof.get("profiles") or [{}])[0]
     recs = {}
@@ -123,7 +123,7 @@ def read_ig(acct):
     # Stories from the last 30 days. Instagram keeps a Story's viewer count for 48 hours, so older ones have none.
     cutoff = datetime.datetime.now(UTC) - datetime.timedelta(days=30)
     stories, pictures = [], {i: r["picture"] for i, r in recs.items() if r.get("picture")}
-    for st in arch.get("stories") or []:
+    for st in arch.get("items") or []:
         at = datetime.datetime.fromtimestamp(st["created_at"], UTC) if isinstance(st.get("created_at"), (int, float)) else when(st.get("created_at"))
         media = (st.get("media") or [{}])[0]
         if at and at >= cutoff and media.get("id"):

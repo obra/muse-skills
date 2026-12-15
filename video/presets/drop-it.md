@@ -3,8 +3,8 @@ id: drop-it
 version: 1
 category: dance
 media: video
-title: Drop It
-display_string: Create a video of a 1990s warehouse rave DJ set
+title: 90s Warehouse Rave
+display_string: Create a video of me and my Muse DJing a packed '90s warehouse rave.
 summary: A real person and their full-size fictional DJ partner play a packed 1990s warehouse rave, filmed on a friend's phone, with a held "wait" cue before the drop.
 cta: try_dance
 inputs:

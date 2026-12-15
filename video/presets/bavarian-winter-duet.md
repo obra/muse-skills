@@ -3,7 +3,8 @@ id: bavarian-winter-duet
 version: 1
 category: dance
 media: video
-title: Winter-Fest duet
+title: Bavarian Holiday Dance-Off
+display_string: Create a video of me and my Muse doing a funny Bavarian dance duet.
 summary: A real person and a fictional character perform a comedic Bavarian Schuhplattler duet on a handmade 1990s winter-fest stage.
 cta: try_dance
 inputs:

@@ -3,8 +3,8 @@ id: snow-globe-toycore
 version: 1
 category: dance
 media: video
-title: Ornaments to Snow Globe Reveal
-display_string: Create a holiday video of us inside a shaken snow globe
+title: Snow Globe Dance
+display_string: Create a video of me and my Muse decorating and dancing inside a snow globe.
 summary: Create a 20-second holiday duet in which a user and their fictional partner excitedly hang two toycore keepsakes each, miniatures of accomplishments the model helped them achieve. Their whole toy world is shaken like the inside of a snow globe, fake snow swirls up and takes over the screen, and the pair dance funnily under the falling snow.
 cta: try_dance
 inputs:
