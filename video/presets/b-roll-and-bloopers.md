@@ -4,7 +4,7 @@ version: 1
 category: holiday
 media: video
 title: B-Roll and Bloopers
-display_string: Create a video that turns this clip into a behind-the-scenes blooper reel.
+display_string: Create a video that turns a clip into a behind-the-scenes blooper reel.
 summary: Turn a supplied video into a hilarious, believable behind-the-scenes B-roll and blooper reel revealing the elaborate hidden production behind the original footage.
 cta: make_video
 inputs:

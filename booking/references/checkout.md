@@ -16,13 +16,15 @@
 
 ## Collect details safely
 
-- Ask for traveler, guest or contact details only after the user has chosen an offer, and only for the fields that offer requires. Use saved profile and wallet details first, and the travel preferences in `~/memory/travel/PROFILE.md`, read when it exists, for seats, rooms and loyalty programs.
+- Ask for traveler, guest or contact details, or open a traveler card, only in the message that shows the chosen offer with its price, what it includes, its terms and its total, or after it, and only for the fields that offer requires. A Book tap or chip from a list asks for that review, not for what follows it, and where chips are offered, checking a price and booking stay separate chips. A card a search itself needs, such as a saved driver's birth date for a car search, is the exception. Use saved profile and wallet details first, and the travel preferences in `~/memory/travel/PROFILE.md`, read when it exists, for seats, rooms and loyalty programs.
 
 - Identity, membership and payment details go through the provider's form, the secure wallet or credential flow, or the browser handoff. Do not ask for passwords in chat.
 
 - Ask in chat for a document or membership number only when the connector doc for this booking asks for it and the booking needs it, or for a loyalty number the connector doc asks for, which puts the traveler's status and mileage earning on the booking. Use it only in that booking request, and keep it out of later replies.
 
 - Do not request, repeat, store or forward card numbers or CVVs from chat. Use Wallet or browser takeover for payment details. Keep passport, national ID card, traveler-security and membership numbers out of the browser task text you write, notes, memory and files. For a saved traveler, a `traveler://<id>` reference in the task text (the id from `traveler_details.list`) has the runtime append them.
+
+- Book a saved traveler by id, `traveler_id` in a connector's booking and `traveler://<id>` in a task's text; a value beside `traveler_id` replaces that one saved value for this booking. Where a card can be shown, a birth date, gender, contact or document the user types in chat for someone not saved goes into a prefilled card, and the booking names them once saved, in place of those details going into `book` or the task text.
 
 - If a secure password-entry flow fails or cannot be shown, leave the option prepared and explain what is needed to continue. Never type a password the user sent in chat into a website.
 
@@ -45,6 +47,8 @@
 - Keep the offer, order, transaction or browser task ID until the outcome is known.
 
 - After a timeout, error or unclear page, check whether a booking or charge exists. Read the connector's status or check the matching order in the seller's signed-in account, using the existing browser task for a website booking. Check matching payment activity when available, or ask the user to check it. A matching email can confirm an order, but no email does not establish that no order or charge exists. If the evidence is inconclusive, say what is still unknown and leave the checkout unresolved.
+
+- Say that a booking is underway or made only once `book`, the browser task or a status read reports that state. When the status read after an unknown outcome leaves it unknown, say so plainly and schedule the follow-up read before replying, with the connector's monitor where it has one.
 
 - Never submit again while a booking may exist. Switch sellers or start a new checkout only after establishing that no booking was created.
 

@@ -13,7 +13,3 @@ Open the post and check that it matches what the user described. In your report,
 ## Ask about open choices
 
 If the trend's name covers more than one video, such as different dances to the same song, ask with `media.request_input` which one the user means. Give a few options, each with a link. If you can't find the clip, say so and ask for a link or the clip.
-
-## Save the clip
-
-If you have `media.save_reference_clip`, save the clip with it, or a public Instagram repost of it if the original isn't on Instagram, and say in your report whether you saved it.

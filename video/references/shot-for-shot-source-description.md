@@ -11,7 +11,7 @@ Use this to write the timed description of a clip's source span that goes into t
 
 ## Rules for the words
 
-- **Describe the action, not the original's look.** Call each replaced person by the name the prompt's input list gives them: CHARACTER 1, CHARACTER 2 and so on. Don't mention their face, hair, beard, skin, build or outfit: what the model reads, it rebuilds. The one exception is the remake prompt's "Leave out" line, which names the traits that shouldn't come back; keep them out of this description. Describe each other person only by where they are in the frame and the clothing that tells them apart from everyone else in the shot.
+- **Describe the action, not the original's look.** Call each replaced person by the name the remake prompt's Who changes part gives them: CHARACTER 1, CHARACTER 2 and so on. Don't mention their face, hair, beard, skin, build or outfit: what the model reads, it rebuilds. Describe each other person only by where they are in the frame and the clothing that tells them apart from everyone else in the shot.
 - **Be physical and specific.** Name the body part, the side, the direction, the size and the speed, instead of a general word such as "gestures". Name who looks at whom and when.
 - **Give every part of the description a time span holding one main action.** Cover the whole clip without gaps, in windows of about 2 to 4 seconds. Split a window wherever a move, a cut or a line of speech starts.
 - **Give each action its start, its end and its speed.** Say where the body starts, what it does, and where it ends up, with a speed word, such as quickly, slowly or suddenly. The end of one window is the start of the next. Without speed words the model tends to freeze or soften the move.

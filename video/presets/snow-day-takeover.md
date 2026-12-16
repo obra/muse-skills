@@ -4,7 +4,7 @@ version: 1
 category: holiday
 media: video
 title: Snow Day Takeover
-display_string: Create a video of this scene getting buried in snow while everyone carries on.
+display_string: Create a video of a scene getting buried in snow while everyone carries on.
 summary: Apply an escalating blizzard effect to a supplied video, preserving the original action, identity and audio while snow builds to an absurd Arctic catastrophe and nobody reacts.
 cta: make_video
 inputs:

@@ -4,8 +4,8 @@ version: 1
 category: holiday
 media: video
 title: Holiday Ballet
-display_string: Create a video that turns this clip into a holiday ballet.
-summary: Transform a supplied video into a theatrical live-action Christmas ballet inspired by The Nutcracker. Every subject becomes a ballet performer in an elaborate festive costume, and their ordinary actions become classical choreography on a handcrafted stage.
+display_string: Create a video that turns a clip into a holiday ballet.
+summary: Transform a supplied video into a theatrical live-action Christmas ballet in the tradition of nineteenth-century festive fantasy ballets. Every subject becomes a ballet performer in an elaborate festive costume, and their ordinary actions become classical choreography on a handcrafted stage.
 cta: make_video
 inputs:
   - name: source_video
@@ -21,7 +21,7 @@ duration_seconds: input
 
 ## Effect
 
-Transform the entire supplied video into an extravagantly theatrical live-action Christmas ballet inspired by The Nutcracker. Reimagine every subject as a classically trained ballet performer wearing an outrageously elaborate festive costume, translating their original movements, gestures and interactions into beautifully choreographed classical ballet.
+Transform the entire supplied video into an extravagantly theatrical live-action Christmas ballet inspired by the opulent traditions of nineteenth-century European festive fantasy ballets. Reimagine every subject as a classically trained ballet performer wearing an outrageously elaborate festive costume, translating their original movements, gestures and interactions into beautifully choreographed classical ballet.
 
 Transform the surrounding environment into a magnificent handcrafted theatrical production complete with monumental painted backdrops, oversized Christmas decorations, artificial snowfall, dramatic stage lighting and lavish practical scenery.
 
@@ -33,9 +33,9 @@ If the supplied video contains dialogue, retain it in full. Everyone still says 
 
 Reimagine every human subject as a principal dancer in an extraordinarily expensive traditional ballet production. Preserve their recognizable facial identity, age, physique, hairstyle, expressions and individual characteristics.
 
-Assign each subject a distinctive Nutcracker-inspired costume based on their original appearance, personality, clothing and role within the scene.
+Assign each subject a distinctive nineteenth-century Christmas fantasy ballet costume based on their original appearance, personality, clothing and role within the scene.
 
-Draw from elaborately decorated toy soldiers, Sugar Plum fairies, enchanted nutcrackers, aristocratic Victorian guests, mischievous mouse royalty, gingerbread courtiers, snow queens, Christmas harlequins, peppermint ballerinas and fantastical confectionery princes.
+Draw from elaborately decorated ceremonial toy guards, crystallized candy fairies, enchanted wooden dolls, aristocratic Victorian guests, mischievous woodland royalty, gingerbread courtiers, winter empresses, Christmas harlequins, peppermint ballerinas and fantastical confectionery princes.
 
 Create spectacular costumes using embroidered velvet, structured satin, layered tulle, exaggerated tutus, theatrical tights, gold military braiding, oversized epaulettes, ornamental buttons, feathered headdresses, glittering tiaras, candy-striped stockings, decorative sashes and immaculate ballet slippers.
 
@@ -63,7 +63,7 @@ Adapt the choreography intelligently to the available physical space, camera fra
 
 ## Dialogue & Lip Sync
 
-If the supplied video contains dialogue, the original dialogue is sacred. Retain every line verbatim, in the original language, spoken by the original speaker, in the original order, with the original starts, ends, pauses, interruptions, overlaps, laughter and vocal reactions. Do not paraphrase, translate, shorten, embellish, modernize, make Shakespearean or invent a single word. Preserve names, slang, profanity, hesitations, false starts and jokes exactly as supplied. If there is no dialogue, invent none.
+If the supplied video contains dialogue, the original dialogue is sacred. Retain every line verbatim, in the original language, spoken by the original speaker, in the original order, with the original starts, ends, pauses, interruptions, overlaps, laughter and vocal reactions. Do not paraphrase, translate, shorten, embellish, modernize, introduce archaic theatrical language or invent a single word. Preserve names, slang, profanity, hesitations, false starts and jokes exactly as supplied. If there is no dialogue, invent none.
 
 Make only the delivery more theatrical. Each speaker keeps their recognizable voice, accent, age and personality, but performs their exact lines with grand stage projection, immaculate diction, heightened emotional emphasis, regal certainty and completely unnecessary dramatic weight, as if the most ordinary sentence ever spoken were the emotional climax of a prestigious Christmas ballet. Use the existing pauses as dramatic beats without lengthening them, and never change the timing of a line to accommodate the performance. Nobody sings the dialogue, nobody acknowledges the absurdity, and the comedy comes entirely from the disproportionate grandeur of the delivery.
 
@@ -137,9 +137,9 @@ Tutus bounce and settle naturally, capes follow the momentum of turns, ribbons t
 
 ## Finish & Audio
 
-Accompany the entire sequence with a grand orchestral arrangement of Tchaikovsky's The Nutcracker, selecting the most appropriate musical passages according to the original action.
+Accompany the entire sequence with an original grand orchestral score composed in the tradition of lavish nineteenth-century late-Romantic Christmas fantasy ballets, selecting the most appropriate musical passages according to the original action.
 
-Use the delicate celesta of Dance of the Sugar Plum Fairy for mysterious or meticulous activities, the energetic Russian Dance for chaotic movement, the stately March for purposeful entrances and the sweeping emotional grandeur of Waltz of the Flowers for unnecessarily dramatic everyday interactions.
+Use delicate, crystalline celesta melodies accompanied by pizzicato strings and playful woodwinds for mysterious or meticulous activities, energetic folk-inspired orchestral dances with rapidly accelerating strings, tambourines and exuberant brass for chaotic movement, stately ceremonial orchestral marches with crisp snare drums and regal trumpet fanfares for purposeful entrances and the sweeping emotional grandeur of richly orchestrated romantic waltzes featuring cascading harp glissandos, soaring strings and majestic French horns for unnecessarily dramatic everyday interactions.
 
 Synchronize orchestral accents, crescendos, pauses and musical flourishes with the transformed choreography and existing visual events. Retain subtle diegetic sounds such as ballet slippers landing, fabric rustling, props moving and the faint reverberation of a large theater.
 

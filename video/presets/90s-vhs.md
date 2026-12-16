@@ -4,7 +4,7 @@ version: 1
 category: holiday
 media: video
 title: 90s VHS
-display_string: Create a video that makes this clip look like a '90s Christmas morning VHS tape.
+display_string: Create a video that makes a clip look like a '90s Christmas morning VHS tape.
 summary: Apply an early-1990s Christmas morning VHS effect to a supplied video, preserving the original activity, subjects, audio and exact input aspect ratio while transplanting everything into an authentic consumer camcorder home recording. The burned in timestamp uses the user's exact current local month, day and time, with only the year replaced by a random year between 1990 and 1995.
 cta: make_video
 inputs:
