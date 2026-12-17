@@ -60,7 +60,8 @@ import { fulfillLocalAuditRequest } from "./local-audit-transport";
 //     "viewports": {
 //       "desktop": { "width": 1440, "height": 900, "screenshot_path": "...",
 //                    "fullpage_screenshot_path": "..." },
-//       "mobile":  { "width": 390,  "height": 844, "screenshot_path": "..." }
+//       "mobile":  { "width": 390,  "height": 758, "screenshot_path": "..." }
+//                  // height 844 when no phone bar was drawn (diagnostics.phone_bar)
 //     },
 //     "mobile_layout": { "viewport_width": 390, "scroll_width": N,
 //                        "overflow_px": N, "widest_selector": "..."|null,
@@ -134,6 +135,16 @@ import {
   type TransportLedgerHandle,
 } from "./transport-ledger";
 import type { Browser, Page } from "playwright";
+import {
+  PHONE_BAR_HOST_SCRIPT,
+  PHONE_BAR_VIEW_HEIGHT,
+  drawPhoneBar,
+  emulatePhoneBottomInset,
+  leavePhoneBarView,
+  phoneBarPageMode,
+  removePhoneBar,
+  type PhoneBarMode,
+} from "./phone-bar";
 
 import {
   controlDigest,
@@ -196,6 +207,9 @@ const SETTLE_TIMEOUT_MS = 4_000;
  *  than common UI transitions (200-700ms), short enough to stay invisible in
  *  the audit's multi-second budget — and it only runs when something fired. */
 const TRANSITION_DOUBLE_TAKE_MS = 800;
+
+/** Each page call the phone bar adds. */
+const PHONE_BAR_STEP_TIMEOUT_MS = 2_000;
 
 /**
  * Intersect two reachability walks so only findings present in BOTH survive.
@@ -1275,6 +1289,12 @@ interface AuditDiagnostics {
   tap_cleared?: number;
   tap_undrawn?: number;
   tap_walk_failed?: boolean;
+  // What the phone pass did about the phone's bottom bar (`PhoneBarMode` in
+  // phone-bar.ts): `app_shell` drew it; `draw_failed` kept the 758 px view
+  // without it; `leave_failed` did not finish resizing back to the plain
+  // 844 px view; the other values say why the pass went back to it. Absent
+  // without a phone pass.
+  phone_bar?: PhoneBarMode;
 }
 type TapDiagnostics = Pick<AuditDiagnostics, "tap_cleared" | "tap_undrawn" | "tap_walk_failed">;
 
@@ -2844,6 +2864,10 @@ let navRetriesThisRun = 0;
 // fallback is not logged as a measured 0. Module-scoped like the count above.
 let mobileOverflowProbeFailed = false;
 
+// What the last phone pass did about the phone's bar, for the diagnostics.
+// Module-scoped like the flag above.
+let phoneBarModeThisRun: PhoneBarMode | null = null;
+
 // A transient main-document status worth one retry (server-side hiccup), vs a
 // deterministic 4xx (auth/notary refusal, real 404) which retry can never fix.
 // Pure — unit-tested without Chromium.
@@ -3288,6 +3312,8 @@ async function captureViewport(
   mobileScale = 3,
 ): Promise<{
   screenshot_path: string | null;
+  /** The viewport height the capture ended at (758 while the phone view held). */
+  view_height: number;
   images: ImageStats;
   text_issues: TextIssue[];
   nav_status: number | null;
@@ -3356,6 +3382,12 @@ async function captureViewport(
       await context.addInitScript(shiftTimeScript(SCENARIO_CLOCK_OFFSET_MS));
     }
     const page = await context.newPage();
+    const phoneBarCdp = isMobile ? await emulatePhoneBottomInset(context, page) : null;
+    if (phoneBarCdp) {
+      await context.addInitScript(PHONE_BAR_HOST_SCRIPT);
+      await page.setViewportSize({ width: viewport.width, height: PHONE_BAR_VIEW_HEIGHT });
+    }
+    let phoneBarMode: PhoneBarMode | null = isMobile ? (phoneBarCdp ? "app_shell" : "unsupported") : null;
     const daemonOrigin = new URL(url).origin;
     const failedImageResponses: FailedImageRequest[] = [];
     let probeWindowActive = false;
@@ -3417,6 +3449,30 @@ async function captureViewport(
     };
     const retried = !settle.settled;
     if (retried) await settleAgain();
+    // Muse on iPhone covers only a page whose document does not scroll; it
+    // ends a scrolling document's web view at the tab bar and reports no
+    // insets. Such a page, or one that does not read the emulated inset, gets
+    // the plain capture back before anything is measured.
+    if (phoneBarCdp) {
+      phoneBarMode = await withProbeTimeout(phoneBarPageMode(page), "phone bar mode", PHONE_BAR_STEP_TIMEOUT_MS)
+        .catch((): PhoneBarMode => "mode_probe_failed");
+      if (phoneBarMode !== "app_shell") {
+        // Bounded: a page that stops answering when resized must not hold
+        // the audit. A slow settle after the resize keeps the mode.
+        let left = false;
+        await withProbeTimeout(
+          (async () => {
+            await leavePhoneBarView(phoneBarCdp, page, viewport.height);
+            left = true;
+            await settleAgain();
+          })(),
+          "phone bar exit",
+          SETTLE_TIMEOUT_MS + PHONE_BAR_STEP_TIMEOUT_MS,
+        ).catch(() => {
+          if (!left) phoneBarMode = "leave_failed";
+        });
+      }
+    }
     const color_scheme = await probeColorScheme(page, isMobile ? null : outputDir, settleAgain);
     const readiness: ViewportReadiness = { ...settle, retried };
 
@@ -3454,6 +3510,12 @@ async function captureViewport(
     // unreachable), so a single walk is enough; refreshed from the settled walk
     // below when a double-take runs.
     let clipped: ClippedNode[] = [];
+    // The walk reports a control under the phone's bottom bar as occluded by it.
+    let barDrawn = false;
+    if (phoneBarMode === "app_shell") {
+      barDrawn = await drawPhoneBar(page).then(() => true, () => false);
+      if (!barDrawn) phoneBarMode = "draw_failed";
+    }
     let unreachable_controls = await observeNodes(page)
       .then((walk) => {
         interactive_nodes = walk.interactive_nodes;
@@ -3484,6 +3546,11 @@ async function captureViewport(
     }
 
     const screenshotPath = join(outputDir, fileName);
+    // The screenshot is also the live build preview and the content review's
+    // first image, so it shows the page without the stand-in bar.
+    if (barDrawn) {
+      await withProbeTimeout(removePhoneBar(page), "phone bar removal", PHONE_BAR_STEP_TIMEOUT_MS).catch(() => {});
+    }
     await page.screenshot({ path: screenshotPath, fullPage: false });
 
     // The screenshot above is the fold only. On the authoritative desktop pass,
@@ -3530,6 +3597,13 @@ async function captureViewport(
     if (captureTransportFailed) {
       throw new AuditNavigationError(null, "capture_transport");
     }
+    // The view the phone pass rendered at, which the last walk and the report
+    // keep; an exit that timed out may have stopped before resizing.
+    const viewHeight = phoneBarMode === "app_shell" || phoneBarMode === "draw_failed"
+      ? PHONE_BAR_VIEW_HEIGHT
+      : phoneBarMode === "leave_failed"
+        ? (page.viewportSize()?.height ?? viewport.height)
+        : viewport.height;
     let tap_diagnostics: TapDiagnostics = {};
     if (isMobile && unreachable_controls.length > 0) {
       // Only the phone list fails an audit. Before it does, a last walk asks
@@ -3540,7 +3614,7 @@ async function captureViewport(
       // The landscape probe resizes this page and its restore can miss its
       // 250 ms, and the walk's answers hold only at phone size.
       const last = await page
-        .setViewportSize(viewport)
+        .setViewportSize({ width: viewport.width, height: viewHeight })
         .then(() => observeNodes(page, true))
         .catch(() => null);
       tap_diagnostics = { tap_cleared: 0, tap_undrawn: 0, tap_walk_failed: last === null };
@@ -3552,14 +3626,18 @@ async function captureViewport(
         const kept = new Set([...last.unreachable, ...undrawn].map(unreachableKey));
         const cleared = new Set((last.tap_operated ?? []).map(unreachableKey).filter((k) => !kept.has(k)));
         const reported = unreachable_controls.length;
-        unreachable_controls = unreachable_controls.filter((u) => !cleared.has(unreachableKey(u)));
+        // The phone's bottom bar is gone by now, so this walk cannot judge a
+        // control under it; the walk with the bar drawn decided those.
+        unreachable_controls = unreachable_controls.filter((u) => u.phone_bar !== undefined || !cleared.has(unreachableKey(u)));
         tap_diagnostics.tap_cleared = reported - unreachable_controls.length;
         tap_diagnostics.tap_undrawn = undrawn.length;
       }
     }
     await context.close();
+    if (isMobile) phoneBarModeThisRun = phoneBarMode;
     return {
       screenshot_path: screenshotPath,
+      view_height: viewHeight,
       images,
       text_issues,
       nav_status: navStatus,
@@ -3717,6 +3795,7 @@ async function runAudit(args: CliArgs): Promise<AuditReport> {
   const started = performance.now();
   navRetriesThisRun = 0;
   mobileOverflowProbeFailed = false;
+  phoneBarModeThisRun = null;
   const report = emptyReport(args);
   const consoleErrors: string[] = [];
   const consoleWarnings: string[] = [];
@@ -3908,6 +3987,7 @@ async function runAudit(args: CliArgs): Promise<AuditReport> {
         mobileQuality = mobile.quality_telemetry;
         tapDiagnostics = mobile.tap_diagnostics;
         report.viewports.mobile.screenshot_path = mobile.screenshot_path;
+        report.viewports.mobile.height = mobile.view_height;
         report.mobile_layout = mobile.mobile_layout;
         report.horizontal_scrollers = mobile.horizontal_scrollers;
         report.unreachable_controls.mobile = mobile.unreachable_controls;
@@ -4083,6 +4163,7 @@ async function runAudit(args: CliArgs): Promise<AuditReport> {
       : report.mobile_layout?.overflow_px,
     mobile_overflow_probe_failed: mobileOverflowProbeFailed || undefined,
     ...tapDiagnostics,
+    phone_bar: phoneBarModeThisRun ?? undefined,
   };
   logAuditEvent("done", {
     ok: report.ok,

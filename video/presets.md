@@ -31,7 +31,7 @@ Check what the request and its files already give you, so one question covers ev
 ## Steps
 
 1. Ask one short question with `media.request_input` to settle the preset and any missing inputs:
-   - If the request names or matches one preset, name it, say what it makes, and ask the user to confirm.
+   - Use the preset the request picks or matches: the preset id it carries, such as the `preset_id` of a `media_preset` attachment or a preset file's path (`/opt/muse/assets/video/presets/<id>.md`); the preset whose display string it is, apart from case and punctuation (`grep -H '^display_string:' /opt/muse/assets/video/presets/*.md` lists them); or the one preset it names or matches. Don't ask the user to confirm it or offer others. Ask only for missing inputs, and skip the question if nothing is missing.
    - If the user already confirmed a preset in an earlier answer, ask only for missing inputs. If nothing is missing, skip the question.
    - Otherwise, offer the presets that fit, each with what it makes, in the order `ls /opt/muse/assets/video/presets | shuf` gives. Offer an effect only when the user has the video or photo it transforms.
    - End the question with a choice to make something other than a preset, and keep that choice even when the question can't show every preset. If the user picks it, ask what video they want and make it without a preset.

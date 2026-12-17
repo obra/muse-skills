@@ -88,6 +88,13 @@ export const MAX_OBSERVE_NODES = 120;
 const MAX_CLIP_SCAN = 4000;
 /** Ignore sub-pixel and rounding noise; report real loss only. */
 const CLIP_MIN_PX = 3;
+/** Content that runs up to the phone bar's height past the first screen still
+ *  makes a one-screen page: at rest its last row sits under the bar, and
+ *  nothing on the screen says there is more to scroll to. */
+const ONE_SCREEN_SLACK_PX = 83;
+/** A control running off the bottom of the screen that shows at least this
+ *  much above the phone's bar can still be tapped (a minimum touch target). */
+const MIN_TAP_PX = 44;
 
 export interface ObservedNode {
   /** 1-based index the model passes back to `act`. */
@@ -150,6 +157,23 @@ export interface ClippedNode {
  */
 export type UnreachableReason = "occluded" | "invisible" | "clipped_off";
 
+/**
+ * Marks the stand-in for the phone's own bottom bar that the audit's mobile
+ * capture draws over the page. The attribute's value names the bar in a
+ * finding; the finding's `phone_bar` says why the control stays under it.
+ */
+export const PHONE_BAR_ATTR = "data-hatch-phone-bar";
+
+/**
+ * Why a control under the phone's bottom bar cannot be tapped. Content under
+ * the bar at rest on a page that scrolls through more content is not a
+ * defect: the user scrolls it clear, as on any phone page.
+ *  - `pinned`      it is fixed, or sticky to the bottom, so it never moves out.
+ *  - `one_screen`  the page's content ends on the first screen, under the bar,
+ *                  so the control rests there and scrolling only moves padding.
+ */
+export type PhoneBarCase = "pinned" | "one_screen";
+
 export interface UnreachableControl {
   name: string;
   tag: string;
@@ -157,6 +181,8 @@ export interface UnreachableControl {
   bbox: [number, number, number, number];
   /** For `occluded`: what is painted on top, to name the fix. */
   occluder?: string;
+  /** For `occluded` by the phone's bottom bar: why it stays covered. */
+  phone_bar?: PhoneBarCase;
   /** For `clipped_off`: the ancestor that cuts it, and by how much. */
   clipped_by?: string;
   overflow_px?: number;
@@ -415,6 +441,73 @@ export function observeWalkScript(
       return probes.filter(([fx, fy]) => tapGoesTo(el, r.x + r.width * fx, r.y + r.height * fy)).length >= 3;
     });
   };
+  const phoneBar = document.querySelector("[" + ${JSON.stringify(PHONE_BAR_ATTR)} + "]");
+  const docScroller = document.scrollingElement || document.documentElement;
+  const docScrolls = () => docScroller.scrollHeight > window.innerHeight + 1;
+  const scrollsY = (n) => {
+    const s = getComputedStyle(n);
+    return (s.overflowY === "auto" || s.overflowY === "scroll") && n.scrollHeight > n.clientHeight + 1;
+  };
+  const pins = (s) => s.position === "fixed" || (s.position === "sticky" && s.bottom !== "auto");
+  // A fixed element as tall as the screen is the page's own frame (the SDK
+  // root is one), so what it holds scrolls or ends with the page.
+  const pinnedToViewport = (el) => {
+    for (let n = el; n !== null && n !== document.documentElement; n = n.parentElement) {
+      if (n !== el && scrollsY(n)) return false;
+      if (pins(getComputedStyle(n)) && n.getBoundingClientRect().height < window.innerHeight * 0.6) {
+        return true;
+      }
+    }
+    return false;
+  };
+  // Measured on text, controls and media, not boxes: the SDK root pads its
+  // bottom, and a min-h-screen wrapper fills the screen with nothing in it.
+  const contentBottoms = new Map();
+  const contentBottom = (scroller) => {
+    const known = contentBottoms.get(scroller);
+    if (known !== undefined) return known;
+    const start = scroller === docScroller ? document.body : scroller;
+    let bottom = -Infinity;
+    let scanned = 0;
+    const consider = (b) => { if (b.width > 0 && b.height > 0) bottom = Math.max(bottom, b.bottom); };
+    const walker = document.createTreeWalker(start, NodeFilter.SHOW_ELEMENT, {
+      acceptNode: (n) => {
+        if (n === phoneBar) return NodeFilter.FILTER_REJECT;
+        const s = getComputedStyle(n);
+        if (s.display === "none" || s.visibility === "hidden" || pins(s)) return NodeFilter.FILTER_REJECT;
+        if (n !== start && scrollsY(n)) {
+          consider(n.getBoundingClientRect());
+          return NodeFilter.FILTER_REJECT;
+        }
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    });
+    for (let n = walker.nextNode(); n !== null && scanned < ${MAX_CLIP_SCAN}; n = walker.nextNode()) {
+      scanned += 1;
+      const tag = n.tagName.toLowerCase();
+      const own = Array.from(n.childNodes).some(
+        (c) => c.nodeType === 3 && (c.textContent || "").trim().length > 0,
+      );
+      if (own || interactiveTags.has(tag) || ["img", "svg", "canvas", "video", "iframe"].includes(tag)) {
+        consider(n.getBoundingClientRect());
+      }
+    }
+    contentBottoms.set(scroller, bottom);
+    return bottom;
+  };
+  const phoneBarCase = (el) => {
+    if (pinnedToViewport(el)) return "pinned";
+    let scroller = null;
+    for (let n = el.parentElement; n !== null && n !== document.documentElement; n = n.parentElement) {
+      if (scrollsY(n)) { scroller = n; break; }
+    }
+    if (scroller === null && docScrolls()) scroller = docScroller;
+    if (scroller === null) return "one_screen";
+    const visibleBottom = scroller === docScroller
+      ? window.innerHeight
+      : Math.min(scroller.getBoundingClientRect().bottom, window.innerHeight);
+    return contentBottom(scroller) <= visibleBottom + ${ONE_SCREEN_SLACK_PX} ? "one_screen" : null;
+  };
   for (const el of els) {
     // Chromium still returns boxes for content it does not render: the body of
     // a closed <details>, a hidden="until-found" panel, content-visibility: hidden.
@@ -447,7 +540,13 @@ export function observeWalkScript(
       continue;
     }
     const clip = clipStatus(el, r);
-    if (clip !== null) {
+    // A control the page's scroller cuts off at the bottom of the screen is
+    // reachable by scrolling, but what shows of it can sit under the bar at
+    // rest: test it for the bar before counting it reachable.
+    const barFirst = clip !== null && clip.reachable && phoneBar !== null &&
+      r.top < window.innerHeight && r.bottom > window.innerHeight &&
+      r.left >= -1 && r.right <= window.innerWidth + 1;
+    if (clip !== null && !barFirst) {
       if (clip.reachable) {
         needsInnerScroll += 1;
       } else if (isInteractive && unreachable.length < 25) {
@@ -460,30 +559,50 @@ export function observeWalkScript(
     }
     let hit = true;
     let occluder = null;
-    if (r.top >= 0 && r.bottom <= window.innerHeight) {
+    let underBar = false;
+    // A control running off the bottom of the screen is tested for the bar
+    // only, which covers whatever part of it shows.
+    const offBottom = phoneBar !== null && r.top < window.innerHeight && r.bottom > window.innerHeight;
+    if (r.top >= 0 && (r.bottom <= window.innerHeight || offBottom)) {
       // Five samples, not one. The shipped defect was a fixed FAB shearing the
       // primary CTA: part covered, centre clear, invisible to a centre-only test.
       let covered = 0;
+      let barCovered = 0;
+      let modal = false;
       for (const [fx, fy] of probes) {
         const px = Math.min(Math.max(r.x + r.width * fx, 1), window.innerWidth - 1);
         const py = Math.min(Math.max(r.y + r.height * fy, 1), window.innerHeight - 1);
         const at = document.elementFromPoint(px, py);
         if (at === null || el.contains(at) || at.contains(el)) continue;
-        if (isModalOverlay(at)) { covered = 0; break; }
+        if (phoneBar !== null && phoneBar.contains(at)) { barCovered += 1; continue; }
+        if (modal) continue;
+        if (isModalOverlay(at)) { modal = true; covered = 0; occluder = null; continue; }
         covered += 1;
         if (occluder === null) occluder = at;
       }
       // A majority covered is substantial; a clipped edge is not a defect.
-      hit = covered < 3;
-      if (hit) occluder = null;
+      underBar = barCovered >= 3;
+      // Off the bottom of the screen, what counts is how much of the control
+      // shows above the bar to tap, not how much of its full box is below it.
+      if (offBottom && underBar) underBar = phoneBar.getBoundingClientRect().top - r.top < ${MIN_TAP_PX};
+      hit = covered < 3 && !underBar;
+      if (offBottom && !underBar) hit = true;
+      if (hit || underBar) occluder = null;
     }
+    const barCase = !hit && underBar ? phoneBarCase(el) : null;
+    if (underBar && barCase === null) hit = true;
     if (!hit) {
       if (isInteractive && unreachable.length < 25) {
         reportedEls.push(el);
         unreachable.push({ name: label(el), tag, reason: "occluded",
-          occluder: brief(occluder),
+          occluder: barCase !== null ? phoneBar.getAttribute(${JSON.stringify(PHONE_BAR_ATTR)}) : brief(occluder),
+          ...(barCase !== null ? { phone_bar: barCase } : {}),
           bbox: [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)] });
       }
+      continue;
+    }
+    if (barFirst) {
+      needsInnerScroll += 1;
       continue;
     }
     candidates += 1;

@@ -10,6 +10,12 @@ Search the platform for the post with `browser.search` and `site:`. For Instagra
 
 Open the post and check that it matches what the user described. In your report, name the clip and link to the post.
 
+## Get the video or work from its link
+
+Downloading videos yourself from any platform isn't allowed. If the user didn't attach the clip, ask them to upload it with `media.request_input`, naming the clip and linking to the post you found. If they don't upload it, work from the post's thumbnail, caption, creator, and song, and say in your report that you worked from the link rather than the original file.
+
+Run ffmpeg and ffprobe on the clip, and on anything you fetch, only through `/opt/hatch/bin/run-sandboxed`.
+
 ## Ask about open choices
 
-If the trend's name covers more than one video, such as different dances to the same song, ask with `media.request_input` which one the user means. Give a few options, each with a link. If you can't find the clip, say so and ask for a link or the clip.
+If the trend's name covers more than one video, such as different dances to the same song, ask with `media.request_input` which one the user means. Give a few options, each with a link. If you can't find the clip, say so and ask for a link.

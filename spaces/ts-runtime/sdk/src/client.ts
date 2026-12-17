@@ -23,6 +23,7 @@ import type { input as ZodInput, ZodType } from "zod";
 import { showFailureNotice } from "./client/failure-notice";
 export { setFailureNoticeText, type FailureNoticeText } from "./client/failure-notice";
 import { installSpaceThemeListener } from "./client/host-theme";
+import { installSpaceA11y } from "./client/space-a11y";
 import { requestSchemaIssues, requestSchemaMessage, type SpaceActionIssue } from "./client/request-issues";
 import {
   createSpaceViewerStore,
@@ -243,6 +244,7 @@ export function installAuditSettleProbe(
 
 installAuditSettleProbe();
 installSpaceThemeListener();
+installSpaceA11y();
 
 const SPACE_QUERY_INVALIDATED_MESSAGE_TYPE = "hatch:space:query-invalidated";
 const HATCH_SPACE_ACTION_AUTH_REFRESH_REQUIRED_MESSAGE =

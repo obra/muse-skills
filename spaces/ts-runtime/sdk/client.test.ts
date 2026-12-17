@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { MutationObserver, QueryObserver } from "@tanstack/react-query";
 import { spaceQueryClient } from "./src/client";
+import { installSpaceA11y } from "./src/client/space-a11y";
 import { createSpaceViewerStore } from "./src/client/viewer";
 
 afterEach(() => {
@@ -328,5 +329,313 @@ test("viewer still clears its context while connections are unavailable", async 
   } finally {
     Date.now = realNow;
     viewer.restore();
+  }
+});
+
+
+type Listener = (event: unknown) => void;
+
+class FakeElement {
+  tagName: string;
+  id = "";
+  className = "";
+  attrs = new Map<string, string>();
+  dataset: Record<string, string> = {};
+  children: FakeElement[] = [];
+  parentElement: FakeElement | null = null;
+  isConnected = true;
+  rect = { left: 0, top: 0, right: 1280, bottom: 800, width: 1280, height: 800 };
+  styleProps: Record<string, string> = {
+    display: "block",
+    visibility: "visible",
+    opacity: "1",
+    position: "static",
+    pointerEvents: "auto",
+    overflowX: "visible",
+    overflowY: "visible",
+    transform: "none",
+    filter: "none",
+    perspective: "none",
+    contain: "none",
+    willChange: "auto",
+  };
+  focused = false;
+  scrollHeight = 100;
+  clientHeight = 100;
+  scrollWidth = 100;
+  clientWidth = 100;
+  private doc: FakeDocument;
+
+  constructor(doc: FakeDocument, tag: string) {
+    this.doc = doc;
+    this.tagName = tag.toUpperCase();
+  }
+
+  get classList() {
+    return {
+      contains: (cls: string) => this.className.split(/\s+/).includes(cls),
+    };
+  }
+
+  appendChild(child: FakeElement): FakeElement {
+    child.parentElement = this;
+    this.children.push(child);
+    return child;
+  }
+
+  setAttribute(name: string, value: string): void {
+    this.attrs.set(name, value);
+    if (name === "id") this.id = value;
+    if (name === "class") this.className = value;
+  }
+
+  removeAttribute(name: string): void {
+    this.attrs.delete(name);
+  }
+
+  getAttribute(name: string): string | null {
+    return this.attrs.get(name) ?? null;
+  }
+
+  hasAttribute(name: string): boolean {
+    return this.attrs.has(name);
+  }
+
+  getBoundingClientRect() {
+    return this.rect;
+  }
+
+  contains(other: unknown): boolean {
+    if (other === this) return true;
+    for (const child of this.children) {
+      if (child.contains(other)) return true;
+    }
+    return false;
+  }
+
+  focus(): void {
+    this.focused = true;
+    this.doc.activeElement = this;
+  }
+
+  matches(selector: string): boolean {
+    return selector.split(",").some((part) => this.matchSimple(part.trim()));
+  }
+
+  private matchSimple(sel: string): boolean {
+    if (sel.includes(":not(")) {
+      const base = sel.split(":not(")[0]!.trim();
+      if (base && !this.matchSimple(base)) return false;
+      const negs = Array.from(sel.matchAll(/:not\(([^)]+)\)/g)).map((m) => m[1]!.trim());
+      return !negs.some((n) => this.matchSimple(n));
+    }
+    if (sel.startsWith("[") && sel.endsWith("]")) {
+      const parts = sel.slice(1, -1).split("][");
+      return parts.every((p) => {
+        const eq = p.indexOf("=");
+        if (eq === -1) return this.hasAttribute(p);
+        const k = p.slice(0, eq);
+        const v = p.slice(eq + 1).replace(/^["']|["']$/g, "");
+        return this.getAttribute(k) === v;
+      });
+    }
+    if (sel.includes("[")) {
+      const idx = sel.indexOf("[");
+      const tagPart = sel.slice(0, idx);
+      const attrPart = sel.slice(idx);
+      return (!tagPart || this.matchSimple(tagPart)) && this.matchSimple(attrPart);
+    }
+    if (sel.startsWith(".")) {
+      return this.classList.contains(sel.slice(1));
+    }
+    return this.tagName === sel.toUpperCase();
+  }
+
+  closest(selector: string): FakeElement | null {
+    let cur: FakeElement | null = this;
+    while (cur) {
+      if (cur.matches(selector)) return cur;
+      cur = cur.parentElement;
+    }
+    return null;
+  }
+
+  querySelectorAll(selector: string): FakeElement[] {
+    const out: FakeElement[] = [];
+    const walk = (node: FakeElement) => {
+      for (const child of node.children) {
+        if (child.matches(selector)) out.push(child);
+        walk(child);
+      }
+    };
+    walk(this);
+    return out;
+  }
+
+  querySelector(selector: string): FakeElement | null {
+    return this.querySelectorAll(selector)[0] ?? null;
+  }
+}
+
+class FakeDocument {
+  documentElement: FakeElement;
+  body: FakeElement;
+  activeElement: FakeElement | null = null;
+  listeners = new Map<string, Listener[]>();
+
+  constructor() {
+    this.documentElement = new FakeElement(this, "html");
+    this.body = new FakeElement(this, "body");
+    this.documentElement.appendChild(this.body);
+    this.activeElement = this.body;
+  }
+
+  addEventListener(type: string, fn: Listener): void {
+    const list = this.listeners.get(type) ?? [];
+    list.push(fn);
+    this.listeners.set(type, list);
+  }
+
+  dispatch(type: string, event: unknown): void {
+    for (const fn of this.listeners.get(type) ?? []) {
+      fn(event);
+    }
+  }
+
+  querySelectorAll(selector: string): FakeElement[] {
+    return this.documentElement.querySelectorAll(selector);
+  }
+
+  querySelector(selector: string): FakeElement | null {
+    return this.documentElement.querySelector(selector);
+  }
+}
+
+const origWindow = globalThis.window;
+const origDocument = globalThis.document;
+const origHTMLElement = globalThis.HTMLElement;
+const origElement = globalThis.Element;
+const origHTMLDialogElement = globalThis.HTMLDialogElement;
+const origHTMLTableElement = globalThis.HTMLTableElement;
+const origHTMLInputElement = globalThis.HTMLInputElement;
+const origMutationObserver = globalThis.MutationObserver;
+
+test("fixed inset-0 page layout is never promoted to a modal and does not trap focus away from nav", () => {
+  try {
+  const doc = new FakeDocument();
+  const rafQueue: Array<() => void> = [];
+  let observerCallback: (() => void) | null = null;
+
+  class FakeDialog extends FakeElement {}
+  class FakeTable extends FakeElement {}
+  class FakeInput extends FakeElement {
+    type = "text";
+  }
+  class FakeObserver {
+    constructor(cb: () => void) {
+      observerCallback = cb;
+    }
+    observe(): void {}
+  }
+
+  const fakeWin = {
+    innerWidth: 1280,
+    innerHeight: 800,
+    scrollTo: () => {},
+    addEventListener: () => {},
+    requestAnimationFrame: (cb: () => void) => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    },
+    setTimeout: (cb: () => void) => {
+      cb();
+      return 1;
+    },
+    getComputedStyle: (el: FakeElement) => ({
+      ...el.styleProps,
+      getPropertyValue: (prop: string) => el.styleProps[prop] ?? "",
+    }),
+  };
+
+  (globalThis as Record<string, unknown>).window = fakeWin;
+  (globalThis as Record<string, unknown>).document = doc;
+  (globalThis as Record<string, unknown>).Element = FakeElement;
+  (globalThis as Record<string, unknown>).HTMLElement = FakeElement;
+  (globalThis as Record<string, unknown>).HTMLDialogElement = FakeDialog;
+  (globalThis as Record<string, unknown>).HTMLTableElement = FakeTable;
+  (globalThis as Record<string, unknown>).HTMLInputElement = FakeInput;
+  (globalThis as Record<string, unknown>).MutationObserver = FakeObserver;
+
+  const nav = doc.body.appendChild(new FakeElement(doc, "nav"));
+  const home = nav.appendChild(new FakeElement(doc, "a"));
+  home.setAttribute("href", "#");
+  const menu = nav.appendChild(new FakeElement(doc, "button"));
+
+  const shell = doc.body.appendChild(new FakeElement(doc, "div"));
+  shell.setAttribute("class", "fixed inset-0");
+  shell.styleProps.position = "fixed";
+  shell.rect = { left: 0, top: 40, right: 1280, bottom: 800, width: 1280, height: 760 };
+  shell.appendChild(new FakeElement(doc, "main"));
+  const form = shell.appendChild(new FakeElement(doc, "form"));
+  const msg = form.appendChild(new FakeInput(doc, "input"));
+  msg.setAttribute("id", "msg");
+  const send = form.appendChild(new FakeElement(doc, "button"));
+
+  installSpaceA11y();
+  while (rafQueue.length > 0) rafQueue.shift()!();
+
+  expect(shell.getAttribute("role")).toBeNull();
+  expect(shell.getAttribute("aria-modal")).toBeNull();
+  expect(doc.activeElement).toBe(doc.body);
+  expect(msg.focused).toBe(false);
+
+  send.focus();
+  let tabPrevented = false;
+  doc.dispatch("keydown", {
+    key: "Tab",
+    shiftKey: false,
+    preventDefault: () => {
+      tabPrevented = true;
+    },
+  });
+  expect(tabPrevented).toBe(false);
+
+  menu.focus();
+  expect(doc.activeElement).toBe(menu);
+
+  const modal = doc.body.appendChild(new FakeElement(doc, "div"));
+  modal.setAttribute("role", "dialog");
+  modal.setAttribute("aria-modal", "true");
+  modal.rect = { left: 320, top: 160, right: 960, bottom: 640, width: 640, height: 480 };
+  const modalInput = modal.appendChild(new FakeInput(doc, "input"));
+  modalInput.rect = { left: 360, top: 220, right: 920, bottom: 260, width: 560, height: 40 };
+  const modalSave = modal.appendChild(new FakeElement(doc, "button"));
+  modalSave.rect = { left: 820, top: 560, right: 920, bottom: 600, width: 100, height: 40 };
+
+  observerCallback?.();
+  while (rafQueue.length > 0) rafQueue.shift()!();
+
+  expect(doc.activeElement).toBe(modalInput);
+
+  modalSave.focus();
+  let modalTabPrevented = false;
+  doc.dispatch("keydown", {
+    key: "Tab",
+    shiftKey: false,
+    preventDefault: () => {
+      modalTabPrevented = true;
+    },
+  });
+  expect(modalTabPrevented).toBe(true);
+  expect(doc.activeElement).toBe(modalInput);
+  } finally {
+    (globalThis as Record<string, unknown>).window = origWindow;
+    (globalThis as Record<string, unknown>).document = origDocument;
+    (globalThis as Record<string, unknown>).HTMLElement = origHTMLElement;
+    (globalThis as Record<string, unknown>).Element = origElement;
+    (globalThis as Record<string, unknown>).HTMLDialogElement = origHTMLDialogElement;
+    (globalThis as Record<string, unknown>).HTMLTableElement = origHTMLTableElement;
+    (globalThis as Record<string, unknown>).HTMLInputElement = origHTMLInputElement;
+    (globalThis as Record<string, unknown>).MutationObserver = origMutationObserver;
   }
 });

@@ -30,12 +30,15 @@ html canvas {
 
 /* Interaction defaults. Tailwind v4's preflight leaves buttons on the arrow
  * cursor, and most generated Spaces never set one, so controls read as plain
- * text on desktop. The rules sit in Tailwind's `base` layer with zero
- * specificity: any utility or rule a Space writes wins. Hover and press tint a
- * control with its own text colour through `background-image`, so its own
- * background stays as written; hover applies only where the pointer can hover,
- * so a tap on a phone leaves no stuck tint. The daemon injects the same rules
- * into every page it renders (`SPACE_BASE_STYLE` in `render_document.rs`). */
+ * text on desktop. The rules below sit in Tailwind's `base` layer with zero
+ * specificity so ordinary Space utilities win. Hover and press tint a control
+ * with its own text colour through `background-image`, so its own background
+ * stays as written; hover applies only where the pointer can hover, so a tap
+ * on a phone leaves no stuck tint. The daemon mirrors the core cursor,
+ * hover/active, focus outline, and body word-wrap defaults in
+ * `SPACE_BASE_STYLE` (`render_document.rs`); the SDK adds the additional
+ * TypeScript Space accessibility and layout defaults in the second `@layer base`
+ * block below. */
 @layer base {
   :where(button, [role="button"], [role="tab"], [role="menuitem"], [role="option"],
     [role="switch"], [role="checkbox"], [role="radio"], a[href], summary, select,
@@ -61,6 +64,152 @@ html canvas {
   :where(body) {
     overflow-wrap: break-word;
   }
+}
+
+@layer base {
+  :where(:focus-visible) {
+    outline: 2px solid var(--space-accent, var(--accent, #2563eb));
+    outline-offset: 2px;
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--space-accent, var(--accent, #2563eb)) 28%, transparent);
+  }
+  @media (min-width: 641px) {
+    :where(header, nav) :where(a, button) {
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+  }
+  :where(form, [role="search"]) :where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select) {
+    min-height: 2.5rem;
+    box-sizing: border-box;
+  }
+  :where(a[href], button, input, select, textarea, summary, [tabindex]) {
+    scroll-margin-block: 5rem;
+  }
+  :where(th, td) {
+    padding-inline: 0.5rem;
+    vertical-align: top;
+  }
+  :where(input, select, textarea) {
+    min-width: 0;
+    max-width: 100%;
+  }
+  :where(dialog) {
+    max-width: calc(100dvw - 2rem);
+    overscroll-behavior: contain;
+  }
+  :where(
+    [role="dialog"]:not(.fixed),
+    [role="alertdialog"]:not(.fixed),
+    [role="dialog"].fixed > :where(div, form, section, article):not(.absolute, [aria-hidden="true"]),
+    [role="alertdialog"].fixed > :where(div, form, section, article):not(.absolute, [aria-hidden="true"])
+  ) {
+    overscroll-behavior: contain;
+  }
+  :where(aside) {
+    min-height: 0;
+  }
+  :where(fieldset) {
+    min-inline-size: 0;
+  }
+  :where(.grid, [class*=":grid"]) > * {
+    min-width: 0;
+  }
+  :where(form, fieldset):where(.grid, [class*=":grid"]) {
+    align-content: start;
+  }
+  :where(.grid, [class*=":grid"]) > :where(form, aside) {
+    align-self: start;
+  }
+  :where(.flex, [class*=":flex"]) > :where(div, main, section, article, aside, form, ul, ol, nav, header, footer, fieldset) {
+    min-width: 0;
+  }
+  :where(.flex) > label:has(> :where(input, select, textarea)) {
+    min-width: 0;
+    max-width: 100%;
+  }
+  :where(svg) {
+    flex-shrink: 0;
+  }
+  :where(canvas, pre) {
+    max-width: 100%;
+  }
+  :where(pre) {
+    overflow-x: auto;
+  }
+  .recharts-tooltip-wrapper {
+    max-width: min(18rem, calc(100dvw - 1rem));
+  }
+  :where(.recharts-tooltip-wrapper:has(> .recharts-default-tooltip)) {
+    width: max-content;
+  }
+  :where(.recharts-default-tooltip) > :where(.recharts-tooltip-label, .recharts-tooltip-item-list) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  @media (pointer: coarse), (max-width: 64rem) {
+    :where(input[type="checkbox"], input[type="radio"]) {
+      min-width: 2rem;
+      min-height: 2rem;
+    }
+    :where(a[href]:not([role]):not(:has(> img, > video, > canvas))) {
+      min-height: 2rem;
+      min-width: 2rem;
+    }
+    :where(a[href]:not([role], .flex, .inline-flex, .block, .inline-block, .grid):not(:has(> img, > video, > canvas))) {
+      padding-block: max(0px, calc(1rem - 0.55em));
+    }
+    :where(label:has(> input:is([type="checkbox"], [type="radio"]))) {
+      min-height: 2rem;
+    }
+    :where([role="slider"]) {
+      min-width: 2rem;
+    }
+    button[aria-label]:not(.absolute, [role="gridcell"]) {
+      min-width: 2rem;
+      min-height: 2rem;
+    }
+  }
+  @media (max-width: 640px) {
+    :where(button, [role="button"], [role="tab"], [role="menuitem"], select, input[type="checkbox"], input[type="radio"]) {
+      touch-action: manipulation;
+    }
+  }
+  :where(label:has(> input:focus-visible), label[data-hatch-focus-visible="1"]) {
+    outline: 2px solid var(--ring, var(--space-accent, var(--accent, #2563eb)));
+    outline-offset: 2px;
+  }
+  :where(.overflow-hidden) > :where(button[aria-pressed]:focus-visible) {
+    outline-offset: -2px;
+  }
+  @media screen and (max-width: 40rem), screen and (max-height: 30rem) {
+    :where([class~="text-[10px]"], [class~="text-[11px]"]):not([class*="md:text-"], [class*="lg:text-"], [class*="xl:text-"]) {
+      font-size: 12px;
+    }
+  }
+  @media screen and (max-width: 30rem) {
+    :where(.grid-cols-3, .grid-cols-4):has(> * > input[type="date"]) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}
+
+[data-hatch-unstick="1"] {
+  position: static !important;
+}
+
+[data-hatch-dialog-scroll="1"] {
+  max-height: calc(100dvh - 1rem);
+  overflow-y: auto;
+}
+
+:is([role="dialog"], [role="alertdialog"], dialog).pb-safe,
+:is([role="dialog"], [role="alertdialog"], dialog) .pb-safe {
+  padding-bottom: max(var(--twsa-safe-area-inset-bottom, 0px), 1.25rem);
+}
+
+[data-hatch-table-scroll="1"] {
+  max-width: 100%;
+  overflow-x: auto;
 }
 
 [data-generated-space-root] {
@@ -138,6 +287,11 @@ html canvas {
     border-color: var(--border, #2d2d2d) !important;
     color: var(--text, #f0f0f0) !important;
   }
+
+  :root:not([data-hatch-host-theme][data-hatch-color-scheme="light"])
+    :where(.recharts-tooltip-item, .recharts-tooltip-label) {
+    color: var(--foreground, var(--text, #f0f0f0)) !important;
+  }
 }
 
 :root[data-hatch-host-theme][data-hatch-color-scheme="dark"]
@@ -156,6 +310,11 @@ html canvas {
   background-color: var(--surface, #1a1a1a) !important;
   border-color: var(--border, #2d2d2d) !important;
   color: var(--text, #f0f0f0) !important;
+}
+
+:root[data-hatch-host-theme][data-hatch-color-scheme="dark"]
+  :where(.recharts-tooltip-item, .recharts-tooltip-label) {
+  color: var(--foreground, var(--text, #f0f0f0)) !important;
 }
 
 [data-generated-space-root]::-webkit-scrollbar {
