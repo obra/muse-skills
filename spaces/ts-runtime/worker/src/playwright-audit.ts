@@ -3726,7 +3726,7 @@ async function captureTargetView(
     }
     const context = await browser.newContext({
       viewport: spec.viewport,
-      deviceScaleFactor: 2,
+      deviceScaleFactor: spec.name === "display_glasses" ? 1 : 2,
       colorScheme: spec.colorScheme,
       serviceWorkers: "block",
       ignoreHTTPSErrors: true,
@@ -3765,6 +3765,7 @@ async function captureTargetView(
       if (!navigation.settle.settled) await settleForCapture(page);
       if (spec.backdrop !== null) await page.evaluate(paintHostBackdrop, spec.backdrop);
       const measure = await page.evaluate(measureTargetView, {
+        displayGlasses: spec.name === "display_glasses",
         inset: spec.inset,
         cornerRadius: spec.cornerRadius,
         checkFocus: spec.checkFocus,

@@ -4,7 +4,7 @@ description: A web artifact several people use at once, like a shared board, a g
 
 # Multiplayer spaces
 
-The user can share a fullstack artifact with their Muse connections. Everyone opens it through the user's Muse and uses the same actions and data. Static pages can't do any of this.
+The user can share a space with their Muse connections. Everyone opens it through the user's Muse with their assigned role.
 
 ## Who is here
 
@@ -28,11 +28,11 @@ A connection's page can make 120 requests a minute and 2,400 an hour to the user
 In an action, get the person from `ctx.viewer`. Don't trust one passed in the action's arguments.
 
 - `source` is `"peer"` for someone the user shared with. Store their `museId` and `name`.
-- A `delegate` means the user's agent or a schedule.
-- Otherwise `isOwner` true means the owner, on their Muse or a share link. Show them with `host` in the page.
+- `isOwner` true means the action is attributed to the owner, including when their Muse or a schedule acts on their behalf. Show them with `host` in the page.
+- If the Space tracks who performed an owner-attributed action, use the local viewer's `delegate` to distinguish a Muse or schedule from a direct owner action.
 - For anyone else, like a share link visitor or no `ctx.viewer`, don't name anyone.
 
-In the page, match a stored `museId` to a person's `id`. Everyone shares the same rows. Record who did what, but don't split rows per person. Someone with `view` can only look, so hide controls that change anything. Keep writes out of actions that run on open or refetch.
+In the page, match a stored `museId` to a person's `id`. Keep records shared where the feature calls for shared data. Enforce role and per-person restrictions in server actions using `ctx.viewer`. A peer's `role` grants staff or organizer access only if the request or workflow says so. Hide mutation controls for `view` peers. Their database and blob writes are blocked, but actions still run. Keep writes out of actions that run on open or refetch.
 
 ```ts
 addCard: defineAction({
@@ -44,8 +44,7 @@ addCard: defineAction({
       viewer?.source === "peer"
         ? { byMuse: viewer.museId, byName: viewer.name ?? null }
         : { byMuse: null, byName: null };
-    const agent = viewer?.source === "local" && viewer.delegate !== undefined;
-    const byOwner = viewer?.isOwner === true && !agent;
+    const byOwner = viewer?.isOwner === true;
     await ctx.db<typeof schema>().insert(schema.cards).values({ text, byOwner, ...by });
     ctx.invalidateQueries();
     return { ok: true };

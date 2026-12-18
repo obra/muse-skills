@@ -12,7 +12,8 @@ and writes a full-bleed, one-image-per-slide deck to
 build task gives one: an artifact built under a goal lives in that goal's
 `files/` directory, not in `your_files`, and a hardcoded path would write the
 deck somewhere nothing reads. It defaults to
-`$JARVIS_HOME/workspace/your_files/<slug>` for a build task that names none.
+`$JARVIS_WRITABLE_WORKSPACE_DIR/your_files/<slug>` for a build task that names
+none.
 
 Each slide is sized to the PNG aspect ratio so the image fills the slide without
 distortion. Requires python-pptx
@@ -104,9 +105,6 @@ def main(argv):
     argv, project_dir_arg = split_project_dir(argv)
     if len(argv) < 2:
         raise SystemExit("usage: build_pptx.py <slug> [title] [--project-dir <dir>]")
-    jarvis_home = os.environ.get("JARVIS_HOME")
-    if not jarvis_home:
-        raise SystemExit("JARVIS_HOME is not set")
 
     slug = argv[1]
     title = argv[2] if len(argv) > 2 else slug.replace("-", " ").title()
@@ -121,7 +119,7 @@ def main(argv):
         # than writing a directory named `~` or `$JARVIS_HOME`.
         project_dir = Path(os.path.expanduser(os.path.expandvars(project_dir_arg)))
     else:
-        project_dir = Path(jarvis_home) / "workspace" / "your_files" / slug
+        project_dir = Path(os.environ["JARVIS_WRITABLE_WORKSPACE_DIR"]) / "your_files" / slug
     validate_dir = project_dir / ".src" / "validate"
     output_pptx = project_dir / f"{slug}.pptx"
 

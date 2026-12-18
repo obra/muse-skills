@@ -16,7 +16,7 @@
 //   @custom-variant tv (&:where([data-hatch-target="tv"], [data-hatch-target="tv"] *));
 //   @custom-variant charm (&:where([data-hatch-target="charm"], [data-hatch-target="charm"] *));
 
-export type SpaceTarget = "tv" | "charm";
+export type SpaceTarget = "tv" | "charm" | "display_glasses";
 export type SpaceView = "app" | "widget";
 // Approximate boxes: small ≈168×168, medium ≈360×168, large ≈360×360, and the
 // watch sizes ≈ small, fullscreen. Real hosts vary, and some never send
@@ -28,7 +28,7 @@ const WIDGET_SIZES: readonly WidgetSize[] = ["small", "medium", "large", "watch"
 
 const params = new URLSearchParams(window.location.hash.slice(1));
 
-const SPACE_TARGETS: readonly SpaceTarget[] = ["tv", "charm"];
+const SPACE_TARGETS: readonly SpaceTarget[] = ["tv", "charm", "display_glasses"];
 const hostTarget = params.get("hatch_target");
 
 export const spaceTarget: SpaceTarget | null = SPACE_TARGETS.find((target) => target === hostTarget) ?? null;

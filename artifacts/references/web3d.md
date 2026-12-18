@@ -5,11 +5,11 @@ builders: web
 
 # 3D web pages and browser games
 
-Read this whole file before you write code for a 3D page, scene, model viewer, or 3D browser game. On an edit, use it for the parts you touch, and when the page loads three.js from a CDN, download that same version into `~/workspace/ts-spaces/<slug>/assets/` and point the tag at the copy, so the audit can render your change.
+Read this whole file before you write code for a 3D page, scene, model viewer, or 3D browser game. On an edit, use it for the parts you touch, and when the page loads three.js from a CDN, download that same version into the artifact's `assets/` folder and point the tag at the copy, so the audit can render your change.
 
 ## Loading three.js
 
-On a static build, copy the bundled classic build with `exec`, as `mkdir -p ~/workspace/ts-spaces/<slug>/assets && cp /opt/hatch-image/three/three.min.js ~/workspace/ts-spaces/<slug>/assets/`, and load it with `<script src="assets/three.min.js"></script>` before the page's own script. It defines the global `THREE`. three.js 0.161.0 and later ship only as ES modules, so do not fetch a newer copy. These addons hang off the same global, as in `new THREE.OrbitControls(camera, renderer.domElement)`: `OrbitControls`, `MapControls`, `GLTFLoader`, `RoomEnvironment`, `EffectComposer`, `RenderPass`, `ShaderPass`, `UnrealBloomPass`, `OutputPass`, `RoundedBoxGeometry`, `Sky`, `CSS2DRenderer`, `CSS2DObject`, `ImprovedNoise`, `SimplexNoise`, `BufferGeometryUtils`, and `SkeletonUtils`. Write anything else yourself.
+On a static build, copy the bundled classic build with `exec`, as `mkdir -p <artifact-dir>/assets && cp /opt/hatch-image/three/three.min.js <artifact-dir>/assets/` where `<artifact-dir>` is your artifact's directory, and load it with `<script src="assets/three.min.js"></script>` before the page's own script. It defines the global `THREE`. three.js 0.161.0 and later ship only as ES modules, so do not fetch a newer copy. These addons hang off the same global, as in `new THREE.OrbitControls(camera, renderer.domElement)`: `OrbitControls`, `MapControls`, `GLTFLoader`, `RoomEnvironment`, `EffectComposer`, `RenderPass`, `ShaderPass`, `UnrealBloomPass`, `OutputPass`, `RoundedBoxGeometry`, `Sky`, `CSS2DRenderer`, `CSS2DObject`, `ImprovedNoise`, `SimplexNoise`, `BufferGeometryUtils`, and `SkeletonUtils`. Write anything else yourself.
 
 Do not load three.js from a CDN, even though the published page could: the audit browser cannot reach one, so it would judge a blank canvas. A CDN three.js failure under `assessment.expected_lockdown_effects` means the audit saw no scene.
 

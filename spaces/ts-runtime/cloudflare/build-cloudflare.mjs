@@ -325,7 +325,7 @@ async function readShareReadOnly(spaceDir) {
   }
 }
 
-async function writeEntrypoint(entryDir, spaceDir) {
+async function writeEntrypoint(entryDir, spaceDir, migrations) {
   await fs.mkdir(entryDir, { recursive: true });
   const entryPath = path.join(entryDir, "entry.ts");
   const packageJson = await readJsonIfExists(path.join(spaceDir, "package.json"));
@@ -343,7 +343,9 @@ async function writeEntrypoint(entryDir, spaceDir) {
       `import { createWorker } from "${runtimeImport}";`,
       `import { Actions } from "${actionsImport}";`,
       "",
-      `export default createWorker(Actions, ${JSON.stringify(slug)}, ${JSON.stringify(published)});`,
+      // Native Tinker has no control plane to apply migrations; the worker
+      // applies them there (see src/tinker-database.ts).
+      `export default createWorker(Actions, ${JSON.stringify(slug)}, ${JSON.stringify(published)}, ${JSON.stringify(migrations)});`,
       "",
     ].join("\n"),
   );
@@ -497,7 +499,11 @@ export async function buildCloudflareArtifacts({ spaceDir, outDir }) {
   await fs.mkdir(resolvedOutDir, { recursive: true });
   const aliases = dependencyAliases(resolvedSpaceDir);
   const entryDir = path.join(resolvedOutDir, ".entry");
-  const entryPath = await writeEntrypoint(entryDir, resolvedSpaceDir);
+  const entryPath = await writeEntrypoint(
+    entryDir,
+    resolvedSpaceDir,
+    await collectMigrations(resolvedSpaceDir),
+  );
   const configPath = await writeTypecheckConfig(
     entryDir,
     entryPath,

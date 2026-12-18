@@ -97,6 +97,67 @@ async function inputLimitViolations(sources: Array<{ rel: string; content: strin
   return [...checkInputLimits(ts, sources, limited), ...checkBlankInputDrops(ts, sources, actionNames)].slice(0, 5);
 }
 
+interface ClientCodeMetrics {
+  fileCount: number;
+  totalLoc: number;
+  maxFileLoc: number;
+  maxFileSharePct: number;
+  arbitraryTwCount: number;
+  hexLiteralCount: number;
+  webStorageWrites: number;
+  tokenUtilityCount: number;
+  testFileCount: number;
+}
+
+function collectClientCodeMetrics(
+  sources: Array<{ rel: string; content: string }>,
+): ClientCodeMetrics {
+  let fileCount = 0;
+  let totalLoc = 0;
+  let maxFileLoc = 0;
+  let arbitraryTwCount = 0;
+  let hexLiteralCount = 0;
+  let webStorageWrites = 0;
+  let tokenUtilityCount = 0;
+  let testFileCount = 0;
+
+  for (const { rel, content } of sources) {
+    if (rel.endsWith(".d.ts")) continue;
+    if (/\.(test|spec)\.tsx?$/.test(rel)) {
+      testFileCount++;
+      continue;
+    }
+    fileCount++;
+    const loc = content.split("\n").length;
+    totalLoc += loc;
+    if (loc > maxFileLoc) maxFileLoc = loc;
+    arbitraryTwCount += (
+      content.match(/\b(?:bg|text|border|ring|fill|stroke|from|to|via|w|h|p|px|py|m|mx|my|gap)-\[[^\]]+\]/g) ?? []
+    ).length;
+    hexLiteralCount += (content.match(/#[0-9a-fA-F]{3,8}\b/g) ?? []).length;
+    webStorageWrites += (
+      content.match(/\b(?:localStorage|sessionStorage)\.(?:setItem|removeItem|clear)\s*\(/g) ?? []
+    ).length;
+    tokenUtilityCount += (
+      content.match(
+        /\b(?:bg|text|border)-(?:background|foreground|surface|card|card-foreground|primary|primary-foreground|secondary|secondary-foreground|muted|muted-foreground|accent|accent-foreground|success|warning|destructive|border)\b/g,
+      ) ?? []
+    ).length;
+  }
+  const maxFileSharePct = totalLoc > 0 ? Math.round((100 * maxFileLoc) / totalLoc) : 0;
+  return {
+    fileCount,
+    totalLoc,
+    maxFileLoc,
+    maxFileSharePct,
+    arbitraryTwCount,
+    hexLiteralCount,
+    webStorageWrites,
+    tokenUtilityCount,
+    testFileCount,
+  };
+}
+
 async function main(): Promise<number> {
   try {
     const dirStat = await stat(clientDir!).catch(() => null);
@@ -124,7 +185,8 @@ async function main(): Promise<number> {
       process.stderr.write(`${limitViolations.join("\n")}\n${INPUT_LIMITS_GUIDANCE}\n`);
       return 1;
     }
-    process.stdout.write(JSON.stringify({ ok: true, files: scanned }) + "\n");
+    const metrics = collectClientCodeMetrics(sources);
+    process.stdout.write(JSON.stringify({ ok: true, files: scanned, metrics }) + "\n");
     return 0;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

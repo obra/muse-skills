@@ -18,6 +18,8 @@ import {
   type QuotaDatabase,
 } from "./quota";
 import { checkBlob, type UploadChecker } from "./upload-integrity";
+import { provisionTinkerDatabase, TinkerDatabase, type SpaceMigration } from "./tinker-database";
+import { tinkerViewerRequest } from "./tinker-viewer";
 import {
   actionDescription,
   createPrivilegedExecutor,
@@ -94,6 +96,9 @@ type CloudflareEnv = {
   SPACE_SHORTCODE?: string;
   SPACE_NEEDS_NO_AUTH?: string;
   SPACE_VERSION?: string;
+  // Native Tinker binds DSQLite instead of DB (see ./tinker-database).
+  TURSO_DB_URL?: string;
+  TURSO_AUTH_TOKEN?: string;
   SPACE_D1_QUOTA_BYTES?: string;
   SPACE_R2_QUOTA_BYTES?: string;
 };
@@ -889,8 +894,23 @@ export function createWorker(
   actionsExport: unknown,
   slug: string,
   published: PublishedSpace = {},
+  migrations: SpaceMigration[] = [],
 ): WorkerModule {
   const actions = buildActionMap(actionsExport);
+  let tinkerDatabase: Promise<TinkerDatabase> | undefined;
+
+  // On Cloudflare the Space control plane binds DB and provisions it. Native
+  // Tinker binds DSQLite instead, which the worker provisions on first use.
+  async function tinkerEnv(env: CloudflareEnv, url: string, token: string): Promise<CloudflareEnv> {
+    const database = new TinkerDatabase(url, token);
+    tinkerDatabase ??= provisionTinkerDatabase(database, migrations).then(() => database);
+    try {
+      return { ...env, DB: await tinkerDatabase };
+    } catch (error) {
+      tinkerDatabase = undefined;
+      throw error;
+    }
+  }
 
   async function handleRequest(
     request: Request,
@@ -1042,7 +1062,17 @@ export function createWorker(
 
   return {
     fetch(request, env, execution) {
-      const response = handleRequest(request, env, execution.props?.HATCH);
+      // The request's upload checker is read now, before any await.
+      const hatch = execution.props?.HATCH;
+      const response = env.DB || !env.TURSO_DB_URL || !env.TURSO_AUTH_TOKEN
+        ? handleRequest(request, env, hatch)
+        : tinkerEnv(env, env.TURSO_DB_URL, env.TURSO_AUTH_TOKEN).then(
+          runtime => handleRequest(tinkerViewerRequest(request, runtime.SPACE_SHORTCODE), runtime, hatch),
+          error => {
+            console.error("DSQLite provisioning failed", error);
+            return jsonResponse({ error: "The app is temporarily unavailable. Please try again shortly.", code: "shared_state_unavailable", retrySafe: true }, 503);
+          },
+        );
       // Retain admission, effects, and cleanup through client disconnects.
       // Cloudflare limits this grace period to 30 seconds; work terminated
       // before cleanup remains recorded and must never be expired by guess.

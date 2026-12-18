@@ -6,11 +6,18 @@
 // playwright-audit.ts beside the other passes; this module holds the specs and
 // the in-page measurement so both the audit and the probe share them.
 
-export type TargetViewName = "tv" | "charm" | "widget-small" | "widget-medium" | "widget-large";
+export type TargetViewName =
+  | "tv"
+  | "charm"
+  | "display_glasses"
+  | "widget-small"
+  | "widget-medium"
+  | "widget-large";
 
 export const TARGET_VIEW_NAMES: readonly TargetViewName[] = [
   "tv",
   "charm",
+  "display_glasses",
   "widget-small",
   "widget-medium",
   "widget-large",
@@ -96,6 +103,19 @@ export function targetViewSpec(
       fileName: "screenshot-charm.png",
     };
   }
+  if (name === "display_glasses") {
+    return {
+      name,
+      viewport: { width: 600, height: 600 },
+      hash: "hatch_target=display_glasses&hatch_theme=dark",
+      colorScheme: "dark",
+      backdrop: null,
+      inset: { x: 0, y: 0 },
+      cornerRadius: 0,
+      checkFocus: true,
+      fileName: "screenshot-display_glasses.png",
+    };
+  }
   const widget = WIDGET_VIEWPORTS[name];
   const params = new URLSearchParams({
     hatch_view: "widget",
@@ -121,6 +141,7 @@ export function targetViewSpecs(targets: readonly string[], widgetId: string): T
   const specs: TargetViewSpec[] = [];
   if (targets.includes("tv")) specs.push(targetViewSpec("tv", widgetId));
   if (targets.includes("charm")) specs.push(targetViewSpec("charm", widgetId));
+  if (targets.includes("display_glasses")) specs.push(targetViewSpec("display_glasses", widgetId));
   if (targets.includes("widget")) {
     for (const scheme of ["light", "dark"] as const) {
       for (const name of ["widget-small", "widget-medium", "widget-large"] as const) {
@@ -150,13 +171,14 @@ export interface SmallTextNode extends OutsideNode {
 export const WIDGET_MIN_FONT_PX = 11;
 
 export interface TargetViewMeasure {
+  requires_starting_focus?: boolean;
   /** How far the document scrolls past the view, in CSS px (0 when it fits). */
   scroll_x_px: number;
   scroll_y_px: number;
   /** Visible text and controls that sit past the safe area (cut off, or in
    *  the TV overscan margin). Capped. */
   outside: OutsideNode[];
-  /** The focused control on load (TV only), or null when nothing is focused. */
+  /** The focused control on load, or null when no eligible control is focused. */
   focused: string | null;
   /** Widget views: text that reads below 3:1 against what is behind it, the
    *  host's surface where the page is transparent. Capped. */
@@ -198,6 +220,7 @@ export function paintHostBackdrop(color: string): void {
 
 /** Runs in the page. Self-contained: Playwright serializes it. */
 export function measureTargetView(args: {
+  displayGlasses: boolean;
   inset: { x: number; y: number };
   cornerRadius: number;
   checkFocus: boolean;
@@ -276,8 +299,9 @@ export function measureTargetView(args: {
       outside.push({ selector: describe(parent), text: text.slice(0, 60) });
     }
   }
-  const controls = document.querySelectorAll("button, a[href], input, select, textarea, [tabindex]");
-  for (const el of Array.from(controls)) {
+  const controlSelector = "button, a[href], input, select, textarea, [tabindex]";
+  const controls = Array.from(document.querySelectorAll(controlSelector));
+  for (const el of controls) {
     if (outside.length >= args.limit) break;
     if (seen.has(el) || !visible(el)) continue;
     if (isOutside(el.getBoundingClientRect())) {
@@ -287,10 +311,30 @@ export function measureTargetView(args: {
     }
   }
 
+  let requires_starting_focus: boolean | undefined;
   let focused: string | null = null;
   if (args.checkFocus) {
     const active = document.activeElement;
-    if (active && active !== document.body && active !== doc) {
+    const isVisibleControl = (element: Element): boolean => {
+      const rect = element.getBoundingClientRect();
+      return (
+        rect.width > 0 &&
+        rect.height > 0 &&
+        !isOutside(rect) &&
+        !element.matches(':disabled, input[type="hidden"]') &&
+        !element.closest('[inert], [aria-disabled="true"], [aria-hidden="true"]') &&
+        element.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+      );
+    };
+    if (args.displayGlasses) {
+      requires_starting_focus = controls.some(isVisibleControl);
+    }
+    if (
+      active &&
+      active !== document.body &&
+      active !== doc &&
+      (!args.displayGlasses || (active.matches(controlSelector) && isVisibleControl(active)))
+    ) {
       const label = (active.getAttribute("aria-label") ?? active.textContent ?? "").trim();
       focused = `${describe(active)}${label ? ` "${label.slice(0, 40)}"` : ""}`;
     }
@@ -470,6 +514,7 @@ export function measureTargetView(args: {
     low_contrast = low_contrast.slice(0, args.limit);
   }
   return {
+    requires_starting_focus,
     scroll_x_px,
     scroll_y_px,
     outside,

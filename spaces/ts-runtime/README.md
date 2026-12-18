@@ -4,7 +4,8 @@ Source for the `@hatch/space-sdk` package consumed by every TypeScript web artif
 
 Current TypeScript web artifacts are built by the web artifact builder subagent through the
 Rust `web_artifacts.build` tool, which calls `hatch_spaces::build_pipeline::build_space`.
-The canonical source root is `workspace/ts-spaces/<slug>`.
+The canonical source root is the artifact's directory, which `HatchPaths::ts_space_dir`
+resolves from its slug.
 
 ## Layout
 
@@ -92,7 +93,7 @@ Cloudflare export is intentionally explicit and is not run by normal
 ```bash
 cd hatch-skills/runtime-assets/spaces/ts-runtime
 bun cloudflare/build-cloudflare.mjs \
-  --space-dir "$JARVIS_HOME/workspace/ts-spaces/<slug>" \
+  --space-dir "<artifact-dir>" \
   --out-dir /tmp/<slug>-cloudflare
 ```
 

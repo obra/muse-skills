@@ -214,7 +214,7 @@ def transcribe(args: argparse.Namespace) -> None:
     source_identity = source.stat()
     model_path = args.model.expanduser().resolve(strict=True)
     weights = (model_path / "model.bin").stat()
-    directory = args.output_dir.expanduser().resolve()
+    directory = (Path(os.environ["JARVIS_WRITABLE_WORKSPACE_DIR"]) / args.output_dir.expanduser()).resolve()
     directory.mkdir(parents=True, exist_ok=True)
     chunk_samples = args.chunk_seconds * SAMPLE_RATE
     manifest = {

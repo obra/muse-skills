@@ -29,8 +29,7 @@
 
 import { createHash } from "node:crypto";
 import { createServer, connect, type Socket } from "node:net";
-import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
-import { homedir } from "node:os";
+import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
 import type { Browser, BrowserContext, Page } from "playwright";
@@ -2030,49 +2029,19 @@ async function runClient(socketPath: string, req: ProbeRequest): Promise<number>
 /**
  * Find the live session's socket when the caller did not name one.
  *
- * The builder's shell starts in `~`, not in the artifact directory, so a
- * cwd-relative default would miss every real session and the commands printed in
- * the audit result would not work as written. Look where sessions actually live
- * — one per artifact under the TS spaces workspace — and take the newest, which
- * is the build just audited.
+ * The builder's shell starts in `~`, not in the artifact directory, so the
+ * daemon names the builder's own artifact's socket in `HATCH_PROBE_UI_SOCKET`
+ * on every turn. A caller without it gets the cwd-relative location, for one
+ * that really is sitting in the artifact directory. Never scan the artifact
+ * folders for the newest socket instead: it can belong to another artifact,
+ * and its session is not the build this caller audited.
  */
 async function discoverSocket(): Promise<string | null> {
-  const envSocket = (process.env.HATCH_PROBE_UI_SOCKET ?? "").trim();
-  if (envSocket.length > 0) return envSocket;
-
-  const roots = [
-    join(homedir(), "workspace", "ts-spaces"),
-    join(process.cwd(), "..", "..", "ts-spaces"),
-  ];
-  let newest: { path: string; mtimeMs: number } | null = null;
-  for (const root of roots) {
-    let slugs: string[];
-    try {
-      slugs = await readdir(root);
-    } catch {
-      continue;
-    }
-    for (const slug of slugs) {
-      const candidate = join(root, slug, PROBE_DIR, SOCKET_BASENAME);
-      try {
-        const info = await stat(candidate);
-        if (newest === null || info.mtimeMs > newest.mtimeMs) {
-          newest = { path: candidate, mtimeMs: info.mtimeMs };
-        }
-      } catch {
-        // no session for this artifact
-      }
-    }
-    if (newest !== null) break;
-  }
-  if (newest !== null) return newest.path;
-
-  // Last resort: the cwd-relative location, for a caller that really is sitting
-  // in the artifact directory.
-  const local = join(process.cwd(), PROBE_DIR, SOCKET_BASENAME);
+  const named = (process.env.HATCH_PROBE_UI_SOCKET ?? "").trim();
+  const socket = named.length > 0 ? named : join(process.cwd(), PROBE_DIR, SOCKET_BASENAME);
   try {
-    await stat(local);
-    return local;
+    await stat(socket);
+    return socket;
   } catch {
     return null;
   }
@@ -2110,8 +2079,8 @@ const USAGE = `usage: bun probe-ui.js <op> [flags]
                                       {"op":"observe"}]
                                      JSON
 
-  --socket <path>   override the socket (default: the newest live session under
-                    ~/workspace/ts-spaces/*/.harness/probe-ui/sock)
+  --socket <path>   override the socket (default: the session of the artifact
+                    you are building, else ./.harness/probe-ui/sock)
 
 The harness owns settling — never write a wait or a timeout. Node numbers come
 from the latest observe; if the page moved, observe again.

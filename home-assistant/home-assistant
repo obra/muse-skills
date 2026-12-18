@@ -73,6 +73,16 @@ CHANGE_LOCK = ROOT / ".lock"
 STAGED = ROOT / "previous.new"
 UNDO = ROOT / "rollback.undo"
 DATABASE_FILES = ("home-assistant_v2.db", "home-assistant_v2.db-wal", "home-assistant_v2.db-shm")
+# Sentinel dials a host's addresses one at a time before uv's TLS handshake
+# completes, so uv must wait past a slow first address. uv caps the connect
+# timeout at UV_HTTP_TIMEOUT, which therefore moves with it. A file that can
+# never connect takes up to 6 attempts of 60s before the install fails.
+UV_NETWORK = {
+    "UV_CONCURRENT_DOWNLOADS": "8",
+    "UV_HTTP_CONNECT_TIMEOUT": "60",
+    "UV_HTTP_TIMEOUT": "60",
+    "UV_HTTP_RETRIES": "5",
+}
 
 # Fixed, so files on the persistent home keep their owner when the runtime
 # cell's root filesystem is rebuilt. Any uid in the cell's window maps to an
@@ -785,7 +795,12 @@ def install():
     with Hold():
         LOG.write_text("")
         uv = ensure_uv()
-        env = {**os.environ, "UV_PYTHON_INSTALL_DIR": str(ROOT / "python"), "UV_CACHE_DIR": str(UV_CACHE)}
+        env = {
+            **UV_NETWORK,
+            **os.environ,
+            "UV_PYTHON_INSTALL_DIR": str(ROOT / "python"),
+            "UV_CACHE_DIR": str(UV_CACHE),
+        }
         if automatic_change():
             env["UV_OFFLINE"] = "1"
         run_logged([uv, "python", "install", pins["python"]], env=env)
@@ -885,6 +900,7 @@ def prefetch():
     if not uv.exists():
         raise Failure("The pinned uv is not installed.")
     env = {
+        **UV_NETWORK,
         **os.environ,
         "UV_PYTHON_INSTALL_DIR": str(ROOT / "python"),
         "UV_PYTHON_DOWNLOADS": "never",

@@ -12,7 +12,7 @@ Open the post and check that it matches what the user described. In your report,
 
 ## Get the video or work from its link
 
-Downloading videos yourself from any platform isn't allowed. If the user didn't attach the clip, ask them to upload it with `media.request_input`, naming the clip and linking to the post you found. If they don't upload it, work from the post's thumbnail, caption, creator, and song, and say in your report that you worked from the link rather than the original file.
+Downloading videos yourself from any platform isn't allowed. If the user didn't attach the clip and your brief says to ask for the source video, ask them to upload it with `media.request_input`, naming the clip and linking to the post you found. If they don't upload it, work from the post's thumbnail, caption, creator, and song, and say in your report that you worked from the link rather than the original file.
 
 Run ffmpeg and ffprobe on the clip, and on anything you fetch, only through `/opt/hatch/bin/run-sandboxed`.
 

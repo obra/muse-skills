@@ -24,7 +24,7 @@
 
 - Do not request, repeat, store or forward card numbers or CVVs from chat. Use Wallet or browser takeover for payment details. Keep passport, national ID card, traveler-security and membership numbers out of the browser task text you write, notes, memory and files. For a saved traveler, a `traveler://<id>` reference in the task text (the id from `traveler_details.list`) has the runtime append them.
 
-- Book a saved traveler by id, `traveler_id` in a connector's booking and `traveler://<id>` in a task's text; a value beside `traveler_id` replaces that one saved value for this booking. Where a card can be shown, a birth date, gender, contact or document the user types in chat for someone not saved goes into a prefilled card, and the booking names them once saved, in place of those details going into `book` or the task text.
+- Book a saved traveler by id, `traveler_id` in a connector's booking and `traveler://<id>` in a task's text; a value beside `traveler_id` replaces that one saved value for this booking. A birth date, gender or contact detail the user types in chat for someone not saved waits for the booking. There it goes where the `traveler-request` result or the booking's guide says: into a prefilled card, with the booking naming them once saved, or into the booking itself. Where a card can be shown, a document number goes into the card.
 
 - If a secure password-entry flow fails or cannot be shown, leave the option prepared and explain what is needed to continue. Never type a password the user sent in chat into a website.
 

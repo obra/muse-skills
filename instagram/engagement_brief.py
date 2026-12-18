@@ -5,8 +5,8 @@ from zoneinfo import ZoneInfo
 IG = ["/opt/hatch/bin/instagram-cli"]
 FB = ["/opt/hatch/bin/facebook-cli"]
 SHORTCODE_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
-STATE = os.path.expanduser("~/workspace/instagram-daily/state.json")
-MEDIA = os.path.expanduser("~/workspace/instagram-daily/media")
+STATE = os.path.join(os.environ["JARVIS_WRITABLE_WORKSPACE_DIR"], "instagram-daily", "state.json")
+MEDIA = os.path.join(os.environ["JARVIS_WRITABLE_WORKSPACE_DIR"], "instagram-daily", "media")
 UTC = datetime.timezone.utc
 # Fewer posts than this give too little to compare, so a recent window this thin falls back to older posts.
 MIN_POSTS = 5
@@ -273,7 +273,7 @@ if pick["platform"] != "instagram":
         if url: pictures[i] = url
 saved_pictures = set(run_all(*[lambda i=i: save_picture(i) for i in {key(x) for x in named} & set(pictures)]))
 for x in named:
-    if key(x) in saved_pictures: x["image"] = f"sandbox://workspace/instagram-daily/media/{key(x)}.jpg"
+    if key(x) in saved_pictures: x["image"] = f"sandbox://{os.path.relpath(MEDIA, os.environ['JARVIS_HOME'])}/{key(x)}.jpg"
 os.makedirs(os.path.dirname(STATE), exist_ok=True)
 json.dump({"account_id": pick["account_id"], "follower_count": pick["followers"], "newest_post_id": (pick["posts"] or [{}])[0].get("id"), "date": day(0)}, open(STATE, "w"))
 emit(out)

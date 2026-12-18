@@ -6,7 +6,7 @@ or migrations (see `space.json` for its runtime and slug).
 
 Build, audit, and ship it only through the web-artifact tools your builder
 instructions describe. Do not hand-edit the built bundle under
-`~/workspace/ts-spaces/<slug>/.space-build/`, and do not `bun run build`:
+`~/__SPACES_DIR__/<slug>/.space-build/`, and do not `bun run build`:
 neither publishes the artifact.
 
 If you are not the builder subagent (for example, the main assistant landed
