@@ -42,6 +42,9 @@
 //   rows, bars or trend   the second thing a medium or large widget shows (the
 //            next items, this week by day with zeros for empty days, a recent
 //            line); without one, the large size has nothing to add
+//   rows, List's items   one ListItem per row, { id, title, detail?, done? }:
+//            `id` is a string, and `detail` is the short text at the end of
+//            the row, such as a time or an amount
 //   tone     a level's color: ok, warn, alert (and neutral for ordinary
 //            readings in a chart); only when the data has a level
 //

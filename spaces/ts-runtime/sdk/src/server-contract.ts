@@ -43,9 +43,41 @@ export type LocalViewer = {
   spaceSlug: string;
   userId: string;
   ownerUserId: string;
+  /**
+   * True only when the action is the owner's: the user who owns this Space,
+   * or their Muse acting from its chat with them or from a schedule. Check it
+   * before anything only the owner may do.
+   */
   isOwner: boolean;
-  /** Native Muse delegation, distinct from the owner's browser. */
+  /**
+   * Set when the user's Muse runs the action itself rather than a person on
+   * the page: from its chat with the user, from a schedule, or for a
+   * connection. `"schedule"` when a schedule calls the action directly,
+   * `"agent"` otherwise. A task this Space starts from the user's own page,
+   * and work the Muse hands to a helper, run with no `ctx.viewer`.
+   */
   delegate?: "agent" | "schedule";
+  /**
+   * The connection the user's Muse is working for, when the work is theirs
+   * rather than the user's.
+   *
+   * The user can share this Space with their connections on the Muse
+   * Network: the people and groups whose Muses are connected with theirs.
+   * A connection uses the Space from their own Muse, as a `PeerViewer`, or
+   * has the user's Muse do it for them: a task they started from this Space
+   * through `ctx.agent.spawnTask`, something they asked for in their
+   * conversation with the user's Muse, or a schedule set up there. The Muse
+   * then runs the action with `delegate` set and `isOwner` false, and
+   * `onBehalfOf` names the connection: their `museId`, their `name`, and
+   * their `role` here.
+   *
+   * Treat the action as theirs: credit it to them, and allow only what their
+   * role allows. The user's Muse fills this in from the connection it
+   * verified, never from the page or the action's arguments. Absent when the
+   * Muse works for the user, or for a group conversation rather than one
+   * connection, even when one member started the work.
+   */
+  onBehalfOf?: Pick<PeerViewer, "source" | "museId" | "name" | "role">;
 };
 
 export type CloudflareViewer = {
@@ -63,8 +95,9 @@ export type CloudflareViewer = {
 export type SpaceRole = "view" | "use" | "edit";
 
 /**
- * A person using the owner's Space from their own Muse, identified by the
- * connection the owner's Muse admitted. Never the owner.
+ * A connection using this Space from their own Muse: someone the user
+ * shared it with on the Muse Network. The user's Muse identifies them from
+ * the connection it verified. Never the owner.
  */
 export type PeerViewer = {
   source: "peer";

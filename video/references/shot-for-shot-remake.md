@@ -44,7 +44,7 @@ Collect what the later steps use, including what the timed description in step 5
 
 ## 3. Plan the clips
 
-Plan clips of about 10 seconds, the length the model holds best. A clip is one continuous span of the source and can hold several shots; end each clip at a cut near 10 seconds where there is one, and keep every clip between 4 and 30 seconds. When the source cuts every second or two, such as between a wide shot and punch-ins, time every cut to a tenth of a second, from frames opened on each side of it, and give each shot's size and who fills it. Use longer clips only when the budget can't cover the source in 10-second clips with one retake each: then use the fewest clips that fit, keeping them to about 20 seconds while the replaced person's face is large, or offer to remake a shorter part. All the videos in one call, `previous_video` included, can add up to at most 30 seconds, so a clip that continues a shot is shorter by the length of the take it continues from.
+Plan clips of about 10 seconds, the length the model holds best. A clip is one continuous span of the source and can hold several shots; end each clip at a cut near 10 seconds where there is one, and keep every clip between 4 and 30 seconds. Where a clip has to end inside one continuous shot, make it a whole number of seconds long, ending on a pause in the speech or singing. When the source cuts every second or two, such as between a wide shot and punch-ins, time every cut to a tenth of a second, from frames opened on each side of it, and give each shot's size and who fills it. Use longer clips only when the budget can't cover the source in 10-second clips with one retake each: then use the fewest clips that fit, keeping them to about 20 seconds while the replaced person's face is large, or offer to remake a shorter part. All the videos in one call can add up to at most 30 seconds.
 
 ## 4. Build the inputs
 
@@ -58,7 +58,7 @@ Do independent steps together, in one response. Make every file for the remake, 
 
 ## 5. Generate
 
-Make one call to `media.generate_single_video` per clip. Start every clip that begins at a cut together, in one response. A clip that continues a shot waits until the clip before it passes its check, then takes that take in `previous_video`, along with its own span in `videos`.
+Make one call to `media.generate_single_video` per clip. Start every clip that begins at a cut together, in one response. A clip that continues a shot waits until the clip before it passes its check, then is made like any other clip, from its own span, WAV and anchors, plus one more image: its first frame, the previous take's frame where that take's span ends.
 
 If the tool blocks a call, stop the remake there: don't retry or reword it, start no other clips, and tell the user right away which part was blocked, without waiting for clips still running.
 
@@ -66,7 +66,7 @@ Each call takes:
 
 - `videos`: the clip's span, with its audio.
 - `audios`: the span's source audio as a WAV file, on every call that has speech, singing or music. It keeps the mouth and the movement timed to the sound.
-- `images`, character by character: for a head swap, their face close-up photo first; then their character sheet, then the clip's anchors that show them. Don't pass their other photos or full-body images: the sheet and the anchors carry the rest of their look. Up to 32 files go in one call, counting videos and audio. Don't pass an image of the original person: what the model sees, it copies, and the source clip plus a description by position and clothing are enough to point at them.
+- `images`, character by character: for a head swap, their face close-up photo first; then their character sheet, then the clip's anchors that show them. For a clip that continues a shot, add the previous take's last frame at the end of `images`. Don't pass their other photos or full-body images: the sheet and the anchors carry the rest of their look. Up to 32 files go in one call, counting videos and audio. Don't pass an image of the original person: what the model sees, it copies, and the source clip plus a description by position and clothing are enough to point at them.
 - `duration`: the span's length, rounded up to a whole second.
 - `aspect_ratio`: the source's, as the closest of 16:9, 4:3, 1:1, 3:4, 9:16 and 21:9. Set it on every call rather than leaving the tool to choose.
 - `prompt`, in five parts, under the tool's limit of 4,000 characters. If it runs long, shorten the other parts before the timed action, which carries the motion:
@@ -90,6 +90,7 @@ Each call takes:
      Bottom row, left to right: 6 <first detail panel>; 7 <next>; …
      @Image2 is the frame at <time> s of @Video1, already showing CHARACTER 1 in place.
      ```
+     For a clip that continues a shot, name the previous take's last frame last, by its number in `images`: "@Image<N> is the first frame of this clip, where the previous clip ends; start exactly there."
      For a head swap, the face photo comes first, "@Image1 is CHARACTER 1's face photo.", and the sheet and anchors follow it as @Image2 and on. Name each panel by what it shows, in a few words, and number the panels as they actually appear on the sheet.
   4. **Characters.** One block per CHARACTER, each field pointing to the panels that show it, or to @Video1 for what stays:
      ```
@@ -119,7 +120,7 @@ A clip gets **at most one retake**. Use the same inputs, keep the first prompt w
 Fix from the previous take:
 <start>–<end> s: <what went wrong>; instead, <what @Video1 shows there>.
 ```
-If the character turns back into the original partway through, the retake can be that part alone, as a shorter clip starting from an anchor that shows the new character, with the earlier part in `previous_video`. If the retake still fails a check, stop there: assemble the best takes you have, and return to the user with the video, what still fails, and what you would try next, instead of retaking again, trying another span or dropping the source clip.
+If the character turns back into the original partway through, the retake can be that part alone, made like a clip that continues a shot: from that part's span, WAV and anchors, plus the last good frame before it as its first frame. If the retake still fails a check, stop there: assemble the best takes you have, and return to the user with the video, what still fails, and what you would try next, instead of retaking again, trying another span or dropping the source clip.
 
 ## 7. Finish
 

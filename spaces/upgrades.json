@@ -436,7 +436,7 @@
       "instructions": [
         "Limit this upgrade to adapting identity-field reads to the Viewer union. Preserve existing action authorization guards and which callers they admit or reject; do not add, tighten, or loosen guards as part of this upgrade.",
         "When ctx.viewer is present, narrow on ctx.viewer.source before reading identity fields: local uses userId and ownerUserId; cloudflare uses viewerFbid, ownerFbid, shareId, and token metadata. Never manufacture share or token values for local calls.",
-        "For unshared published artifacts, the main agent and native cron work receive a local owner viewer when the VM owner resolves. Builder, web_artifacts.audit, post_submit_action, and other agent calls remain viewerless. Do not fabricate viewers or weaken authorization guards. Report required calls blocked by a guard in verification_notes."
+        "For unshared published artifacts, the main agent and native cron work receive a local owner viewer when the VM owner resolves. Builder, web_artifacts.audit, post_submit_action, and other agent calls remain viewerless, except work the Muse does for a connection, which carries the Muse as a delegate viewer with isOwner false and, in a Muse to Muse chat, onBehalfOf naming the contact. Do not fabricate viewers or weaken authorization guards. Report required calls blocked by a guard in verification_notes."
       ],
       "verification": [
         "Source review confirms that authorization guards are unchanged and source-specific identity fields are read only after narrowing ctx.viewer.source.",

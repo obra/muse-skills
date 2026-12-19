@@ -38,9 +38,10 @@ export type SpaceViewerEvent =
   | { readonly type: "join"; readonly person: SpacePresentPerson }
   | { readonly type: "leave"; readonly person: SpacePresentPerson }
   /**
-   * Someone else's action changed the Space's data. `by` is their `id`, or
-   * null when no person here acted, such as the Space's agent or a schedule.
-   * The SDK already refetches the page's queries.
+   * Someone else's action changed the Space's data. `by` is their `id`,
+   * including when the user's Muse made the change for them. It's null when
+   * the change wasn't for one person, such as the Muse's work for the user or
+   * for a group. The SDK already refetches the page's queries.
    */
   | { readonly type: "change"; readonly by: string | null; readonly atMs: number };
 

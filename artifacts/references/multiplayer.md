@@ -25,12 +25,19 @@ A connection's page can make 120 requests a minute and 2,400 an hour to the user
 
 ## Who did what
 
-In an action, get the person from `ctx.viewer`. Don't trust one passed in the action's arguments.
+In an action, get who acted from `ctx.viewer`. Don't trust a person passed in the action's arguments.
 
-- `source` is `"peer"` for someone the user shared with. Store their `museId` and `name`.
-- `isOwner` true means the action is attributed to the owner, including when their Muse or a schedule acts on their behalf. Show them with `host` in the page.
-- If the Space tracks who performed an owner-attributed action, use the local viewer's `delegate` to distinguish a Muse or schedule from a direct owner action.
-- For anyone else, like a share link visitor or no `ctx.viewer`, don't name anyone.
+- `source: "peer"`: a connection the user shared this Space with on the Muse Network, using it from their own Muse. Store their `museId` and `name`.
+- `isOwner: true`: the action is attributed to the owner, on their Muse or a share link, including when their Muse or a schedule acts for them. Show them with `host` in the page. If the Space tracks who performed an owner-attributed action, use the local viewer's `delegate` to tell a Muse or schedule from a direct owner action.
+- `delegate` with `isOwner: false`: the user's Muse worked in a connection's conversation, not as the user's own action.
+  - With `onBehalfOf`, it worked for that connection: a task they started from this Space, something they asked for in their conversation with the user's Muse, or a schedule set up there. Store `onBehalfOf.museId` and `onBehalfOf.name`, as for a peer.
+  - Without it, it worked for a whole group, even if one member started it, or the user asked for it in that conversation. Don't name a person.
+- Anyone else: don't name anyone. That includes a share link visitor, and no `ctx.viewer`, which is how a task this Space starts from the user's own page arrives.
+
+For a rule, check one field:
+
+- Only the owner may do it: `isOwner`. It's false when the Muse works for a connection.
+- Who it was for: the peer viewer, or `onBehalfOf`.
 
 In the page, match a stored `museId` to a person's `id`. Keep records shared where the feature calls for shared data. Enforce role and per-person restrictions in server actions using `ctx.viewer`. A peer's `role` grants staff or organizer access only if the request or workflow says so. Hide mutation controls for `view` peers. Their database and blob writes are blocked, but actions still run. Keep writes out of actions that run on open or refetch.
 
@@ -40,12 +47,19 @@ addCard: defineAction({
   response: z.object({ ok: z.literal(true) }),
   async handler(ctx, { text }) {
     const viewer = ctx.viewer;
-    const by =
+    const person =
       viewer?.source === "peer"
-        ? { byMuse: viewer.museId, byName: viewer.name ?? null }
-        : { byMuse: null, byName: null };
+        ? viewer
+        : viewer?.source === "local"
+          ? viewer.onBehalfOf
+          : undefined;
     const byOwner = viewer?.isOwner === true;
-    await ctx.db<typeof schema>().insert(schema.cards).values({ text, byOwner, ...by });
+    await ctx.db<typeof schema>().insert(schema.cards).values({
+      text,
+      byOwner,
+      byMuse: person?.museId ?? null,
+      byName: person?.name ?? null,
+    });
     ctx.invalidateQueries();
     return { ok: true };
   },
